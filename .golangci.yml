@@ -1,0 +1,99 @@
+run:
+  timeout: 5m
+  tests: true
+  modules-download-mode: readonly
+
+linters:
+  enable:
+    - errcheck
+    - gosimple
+    - govet
+    - ineffassign
+    - staticcheck
+    - typecheck
+    - unused
+    - gofmt
+    - goimports
+    - misspell
+    - revive
+    - unconvert
+    - unparam
+    - gosec
+    - exportloopref
+    - gocritic
+    - gocyclo
+    - prealloc
+    - noctx
+  disable:
+    - structcheck  # deprecated
+    - deadcode     # deprecated
+    - varcheck     # deprecated
+
+linters-settings:
+  errcheck:
+    check-type-assertions: true
+    check-blank: true
+
+  govet:
+    enable-all: true
+    disable:
+      - shadow
+      - fieldalignment  # Can be overly strict
+
+  gocyclo:
+    min-complexity: 15
+
+  gosec:
+    excludes:
+      - G204  # Subprocess with variable - needed for flexibility
+      - G304  # File path from variable - needed for config files
+
+  revive:
+    rules:
+      - name: exported
+        disabled: false
+      - name: package-comments
+        disabled: false
+      - name: var-naming
+        disabled: false
+
+  gocritic:
+    enabled-checks:
+      - appendAssign
+      - appendCombine
+      - boolExprSimplify
+      - dupImport
+      - emptyStringTest
+      - equalFold
+      - indexAlloc
+      - initClause
+      - methodExprCall
+      - rangeValCopy
+      - stringXbytes
+      - typeUnparen
+      - unlambda
+      - unnamedResult
+      - yodaStyleExpr
+
+issues:
+  exclude-rules:
+    # Exclude some linters from running on tests files
+    - path: _test\.go
+      linters:
+        - gocyclo
+        - errcheck
+        - gosec
+        - funlen
+
+    # Exclude known issues
+    - linters:
+        - staticcheck
+      text: "SA1019"  # Using deprecated functions may be necessary
+
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+output:
+  format: colored-line-number
+  print-issued-lines: true
+  print-linter-name: true
