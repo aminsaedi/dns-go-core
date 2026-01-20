@@ -657,9 +657,41 @@ func (s *Server) runIOCopier(stream *Stream) {
 	default:
 	}
 
-	// Close the stream if not already closed
+	// Start draining instead of closing immediately to allow client to poll pending data
 	if !stream.IsClosed() {
-		stream.Close()
+		if stream.StartDraining() {
+			s.log("Stream %d entering draining state", stream.ID)
+			// Start a goroutine to close the stream after drain timeout
+			s.wg.Add(1)
+			go s.drainStream(stream)
+		} else {
+			// If draining failed (already closed), just close
+			stream.Close()
+		}
+	}
+}
+
+// drainStream waits for the stream to drain or timeout, then closes it
+func (s *Server) drainStream(stream *Stream) {
+	defer s.wg.Done()
+
+	// Poll interval for checking drain status
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-s.ctx.Done():
+			stream.Close()
+			return
+		case <-ticker.C:
+			// Check if draining has expired or all data consumed
+			if stream.IsDrainingExpired() || (!stream.HasOutgoingData() && stream.IsDraining()) {
+				s.log("Stream %d finished draining, closing", stream.ID)
+				stream.Close()
+				return
+			}
+		}
 	}
 }
 
