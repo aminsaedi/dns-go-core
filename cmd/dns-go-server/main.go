@@ -7,17 +7,18 @@
 //
 // Flags:
 //
-//	--dns-listen-port=PORT   DNS listen port (default: 53)
-//	--dns-listen-addr=ADDR   DNS listen address (default: 0.0.0.0)
-//	--ipv6                   Enable IPv6 listening
-//	--target-address=ADDR    Upstream TCP target address (required)
-//	--domain=DOMAIN          Domain for DNS tunneling (required)
-//	--cert=FILE              TLS certificate file (required)
-//	--key=FILE               TLS private key file (required)
-//	--max-connections=N      Maximum number of connections (default: 1000)
-//	--idle-timeout=DUR       Connection idle timeout (default: 30s)
-//	--verbose                Enable verbose logging
-//	--help                   Show help message
+//	-l, --dns-listen-port=PORT   DNS listen port (default: 53)
+//	    --dns-listen-addr=ADDR   DNS listen address (default: 0.0.0.0)
+//	-6, --dns-listen-ipv6        Enable IPv6 listening
+//	-a, --target-address=ADDR    Upstream TCP target address (default: 127.0.0.1:5201)
+//	-d, --domain=DOMAIN          Domain for DNS tunneling (required)
+//	-c, --cert=FILE              TLS certificate file (default: certs/cert.pem)
+//	-k, --key=FILE               TLS private key file (default: certs/key.pem)
+//	    --max-connections=N      Maximum number of connections (default: 1000)
+//	    --idle-timeout=DUR       Connection idle timeout (default: 30s)
+//	    --verbose                Enable verbose logging
+//	    --version                Show version and exit
+//	-h, --help                   Show help message
 //
 // Examples:
 //
@@ -37,6 +38,9 @@
 //	  --cert=test.crt \
 //	  --key=test.key \
 //	  --verbose
+//
+//	# Using short flags
+//	dns-go-server -l 53 -a 127.0.0.1:8080 -d tunnel.example.com -c cert.pem -k key.pem
 package main
 
 import (
@@ -60,22 +64,70 @@ const (
 
 // Command line flags
 var (
-	dnsListenPort  = flag.Int("dns-listen-port", 53, "DNS listen port")
-	dnsListenAddr  = flag.String("dns-listen-addr", "0.0.0.0", "DNS listen address")
-	listenIPv6     = flag.Bool("ipv6", false, "Enable IPv6 listening")
-	targetAddress  = flag.String("target-address", "", "Upstream TCP target address (required)")
-	domain         = flag.String("domain", "", "Domain for DNS tunneling (required)")
-	certFile       = flag.String("cert", "", "TLS certificate file (required)")
-	keyFile        = flag.String("key", "", "TLS private key file (required)")
-	maxConnections = flag.Int("max-connections", 1000, "Maximum number of connections")
-	idleTimeout    = flag.Duration("idle-timeout", 30*time.Second, "Connection idle timeout")
-	readTimeout    = flag.Duration("read-timeout", 30*time.Second, "Read timeout")
-	writeTimeout   = flag.Duration("write-timeout", 30*time.Second, "Write timeout")
-	connectTimeout = flag.Duration("connect-timeout", 10*time.Second, "Upstream connect timeout")
-	verbose        = flag.Bool("verbose", false, "Enable verbose logging")
-	showVersion    = flag.Bool("version", false, "Show version and exit")
-	showHelp       = flag.Bool("help", false, "Show help message")
+	dnsListenPort  int
+	dnsListenAddr  string
+	listenIPv6     bool
+	targetAddress  string
+	domain         string
+	certFile       string
+	keyFile        string
+	maxConnections int
+	idleTimeout    time.Duration
+	readTimeout    time.Duration
+	writeTimeout   time.Duration
+	connectTimeout time.Duration
+	verbose        bool
+	showVersion    bool
+	showHelp       bool
 )
+
+func init() {
+	// DNS listen port: -l, --dns-listen-port
+	flag.IntVar(&dnsListenPort, "dns-listen-port", 53, "DNS listen port")
+	flag.IntVar(&dnsListenPort, "l", 53, "DNS listen port (shorthand)")
+
+	// DNS listen address: --dns-listen-addr
+	flag.StringVar(&dnsListenAddr, "dns-listen-addr", "0.0.0.0", "DNS listen address")
+
+	// IPv6: -6, --dns-listen-ipv6
+	flag.BoolVar(&listenIPv6, "dns-listen-ipv6", false, "Enable IPv6 listening")
+	flag.BoolVar(&listenIPv6, "6", false, "Enable IPv6 listening (shorthand)")
+
+	// Target address: -a, --target-address
+	flag.StringVar(&targetAddress, "target-address", "127.0.0.1:5201", "Upstream TCP target address")
+	flag.StringVar(&targetAddress, "a", "127.0.0.1:5201", "Upstream TCP target address (shorthand)")
+
+	// Domain: -d, --domain
+	flag.StringVar(&domain, "domain", "", "Domain for DNS tunneling (required)")
+	flag.StringVar(&domain, "d", "", "Domain for DNS tunneling (shorthand)")
+
+	// Certificate: -c, --cert
+	flag.StringVar(&certFile, "cert", "certs/cert.pem", "TLS certificate file")
+	flag.StringVar(&certFile, "c", "certs/cert.pem", "TLS certificate file (shorthand)")
+
+	// Private key: -k, --key
+	flag.StringVar(&keyFile, "key", "certs/key.pem", "TLS private key file")
+	flag.StringVar(&keyFile, "k", "certs/key.pem", "TLS private key file (shorthand)")
+
+	// Max connections
+	flag.IntVar(&maxConnections, "max-connections", 1000, "Maximum number of connections")
+
+	// Timeouts
+	flag.DurationVar(&idleTimeout, "idle-timeout", 30*time.Second, "Connection idle timeout")
+	flag.DurationVar(&readTimeout, "read-timeout", 30*time.Second, "Read timeout")
+	flag.DurationVar(&writeTimeout, "write-timeout", 30*time.Second, "Write timeout")
+	flag.DurationVar(&connectTimeout, "connect-timeout", 10*time.Second, "Upstream connect timeout")
+
+	// Verbose logging
+	flag.BoolVar(&verbose, "verbose", false, "Enable verbose logging")
+
+	// Version
+	flag.BoolVar(&showVersion, "version", false, "Show version and exit")
+
+	// Help: -h, --help
+	flag.BoolVar(&showHelp, "help", false, "Show help message")
+	flag.BoolVar(&showHelp, "h", false, "Show help message (shorthand)")
+}
 
 func main() {
 	// Custom usage message
@@ -84,11 +136,33 @@ func main() {
 		fmt.Fprintf(os.Stderr, "DNS tunneling server that accepts QUIC connections through DNS queries\n")
 		fmt.Fprintf(os.Stderr, "and forwards traffic to upstream TCP services.\n\n")
 		fmt.Fprintf(os.Stderr, "Flags:\n")
-		flag.PrintDefaults()
+		fmt.Fprintf(os.Stderr, "  -l, --dns-listen-port=PORT\n")
+		fmt.Fprintf(os.Stderr, "        DNS listen port (default: 53)\n")
+		fmt.Fprintf(os.Stderr, "      --dns-listen-addr=ADDR\n")
+		fmt.Fprintf(os.Stderr, "        DNS listen address (default: 0.0.0.0)\n")
+		fmt.Fprintf(os.Stderr, "  -6, --dns-listen-ipv6\n")
+		fmt.Fprintf(os.Stderr, "        Enable IPv6 listening (default: false)\n")
+		fmt.Fprintf(os.Stderr, "  -a, --target-address=ADDR\n")
+		fmt.Fprintf(os.Stderr, "        Upstream TCP target address (default: 127.0.0.1:5201)\n")
+		fmt.Fprintf(os.Stderr, "  -d, --domain=DOMAIN\n")
+		fmt.Fprintf(os.Stderr, "        Domain name this server is authoritative for (required)\n")
+		fmt.Fprintf(os.Stderr, "  -c, --cert=FILE\n")
+		fmt.Fprintf(os.Stderr, "        TLS certificate file (default: certs/cert.pem)\n")
+		fmt.Fprintf(os.Stderr, "  -k, --key=FILE\n")
+		fmt.Fprintf(os.Stderr, "        TLS private key file (default: certs/key.pem)\n")
+		fmt.Fprintf(os.Stderr, "      --max-connections=N\n")
+		fmt.Fprintf(os.Stderr, "        Maximum number of connections (default: 1000)\n")
+		fmt.Fprintf(os.Stderr, "      --idle-timeout=DUR\n")
+		fmt.Fprintf(os.Stderr, "        Connection idle timeout (default: 30s)\n")
+		fmt.Fprintf(os.Stderr, "      --verbose\n")
+		fmt.Fprintf(os.Stderr, "        Enable verbose logging\n")
+		fmt.Fprintf(os.Stderr, "      --version\n")
+		fmt.Fprintf(os.Stderr, "        Show version and exit\n")
+		fmt.Fprintf(os.Stderr, "  -h, --help\n")
+		fmt.Fprintf(os.Stderr, "        Show this help message\n")
 		fmt.Fprintf(os.Stderr, "\nExamples:\n")
 		fmt.Fprintf(os.Stderr, "  # Start server forwarding to local HTTP server\n")
-		fmt.Fprintf(os.Stderr, "  %s --dns-listen-port=53 --target-address=127.0.0.1:8080 \\\n", programName)
-		fmt.Fprintf(os.Stderr, "    --domain=tunnel.example.com --cert=server.crt --key=server.key\n\n")
+		fmt.Fprintf(os.Stderr, "  %s -l 53 -a 127.0.0.1:8080 -d tunnel.example.com -c server.crt -k server.key\n\n", programName)
 		fmt.Fprintf(os.Stderr, "  # Start server on non-privileged port for testing\n")
 		fmt.Fprintf(os.Stderr, "  %s --dns-listen-port=5353 --target-address=127.0.0.1:22 \\\n", programName)
 		fmt.Fprintf(os.Stderr, "    --domain=test.local --cert=test.crt --key=test.key --verbose\n")
@@ -97,62 +171,53 @@ func main() {
 	flag.Parse()
 
 	// Handle version flag
-	if *showVersion {
+	if showVersion {
 		fmt.Printf("%s version %s\n", programName, programVersion)
 		os.Exit(0)
 	}
 
 	// Handle help flag
-	if *showHelp {
+	if showHelp {
 		flag.Usage()
 		os.Exit(0)
 	}
 
 	// Validate required flags
-	if *targetAddress == "" {
-		fmt.Fprintf(os.Stderr, "Error: --target-address is required\n\n")
-		flag.Usage()
-		os.Exit(1)
-	}
-	if *domain == "" {
+	if domain == "" {
 		fmt.Fprintf(os.Stderr, "Error: --domain is required\n\n")
 		flag.Usage()
 		os.Exit(1)
 	}
-	if *certFile == "" {
-		fmt.Fprintf(os.Stderr, "Error: --cert is required\n\n")
-		flag.Usage()
-		os.Exit(1)
-	}
-	if *keyFile == "" {
-		fmt.Fprintf(os.Stderr, "Error: --key is required\n\n")
-		flag.Usage()
+
+	// Validate port range
+	if dnsListenPort < 1 || dnsListenPort > 65535 {
+		fmt.Fprintf(os.Stderr, "Error: --dns-listen-port must be between 1 and 65535\n")
 		os.Exit(1)
 	}
 
 	// Set up logging
 	logger := log.New(os.Stdout, "", log.LstdFlags)
-	if *verbose {
+	if verbose {
 		logger.Printf("Starting %s version %s", programName, programVersion)
 	}
 
 	// Create server configuration
 	config := &server.Config{
-		DNSListenPort:           *dnsListenPort,
-		DNSListenAddr:           *dnsListenAddr,
-		ListenIPv6:              *listenIPv6,
-		TargetAddress:           *targetAddress,
-		Domain:                  *domain,
-		CertFile:                *certFile,
-		KeyFile:                 *keyFile,
-		MaxConnections:          *maxConnections,
+		DNSListenPort:           dnsListenPort,
+		DNSListenAddr:           dnsListenAddr,
+		ListenIPv6:              listenIPv6,
+		TargetAddress:           targetAddress,
+		Domain:                  domain,
+		CertFile:                certFile,
+		KeyFile:                 keyFile,
+		MaxConnections:          maxConnections,
 		MaxStreamsPerConnection: 100,
-		IdleTimeout:             *idleTimeout,
-		ReadTimeout:             *readTimeout,
-		WriteTimeout:            *writeTimeout,
-		UpstreamConnectTimeout:  *connectTimeout,
+		IdleTimeout:             idleTimeout,
+		ReadTimeout:             readTimeout,
+		WriteTimeout:            writeTimeout,
+		UpstreamConnectTimeout:  connectTimeout,
 		BufferSize:              32 * 1024,
-		EnableLogging:           *verbose,
+		EnableLogging:           verbose,
 	}
 
 	// Validate configuration
@@ -169,7 +234,7 @@ func main() {
 	}
 
 	// Set up callbacks for logging
-	if *verbose {
+	if verbose {
 		srv.SetCallbacks(&server.ServerCallbacks{
 			OnServerStarted: func() {
 				logger.Println("Server started")
