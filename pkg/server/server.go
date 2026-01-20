@@ -727,10 +727,19 @@ func (s *Server) SetCallbacks(callbacks *ServerCallbacks) {
 
 // Stats returns a copy of the server statistics
 func (s *Server) Stats() ServerStats {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	stats := s.stats
-	stats.ConnectionsActive = uint64(s.connections.Count())
+	// Use atomic operations to read stats since they're updated atomically
+	stats := ServerStats{
+		StartedAt:           s.stats.StartedAt, // Set at start, not modified concurrently
+		QueriesReceived:     atomic.LoadUint64(&s.stats.QueriesReceived),
+		ResponsesSent:       atomic.LoadUint64(&s.stats.ResponsesSent),
+		BytesFromClients:    atomic.LoadUint64(&s.stats.BytesFromClients),
+		BytesToClients:      atomic.LoadUint64(&s.stats.BytesToClients),
+		ConnectionsAccepted: atomic.LoadUint64(&s.stats.ConnectionsAccepted),
+		ConnectionsActive:   uint64(s.connections.Count()),
+		StreamsOpened:       atomic.LoadUint64(&s.stats.StreamsOpened),
+		StreamsClosed:       atomic.LoadUint64(&s.stats.StreamsClosed),
+		Errors:              atomic.LoadUint64(&s.stats.Errors),
+	}
 	return stats
 }
 
