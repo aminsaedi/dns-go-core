@@ -568,9 +568,7 @@ func (c *IOCopier) copyUpstreamToClient() {
 		if n > 0 {
 			atomic.AddUint64(&c.bytesCopiedUp, uint64(n))
 			// Queue data to send to client
-			if !c.stream.EnqueueOutgoing(buf[:n]) {
-				// Queue full, data dropped - could implement backpressure
-			}
+			c.stream.EnqueueOutgoing(buf[:n])
 		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {

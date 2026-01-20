@@ -262,39 +262,23 @@ func (p *Poller) pollStream(ctx context.Context, stream *Stream) {
 			data := make([]byte, n)
 			copy(data, buffer[:n])
 
+			// Send event only - callback path removed to prevent duplication
 			p.sendEvent(&PollEvent{
 				Stream: stream,
 				Data:   data,
 			})
-
-			// Call callback if set
-			p.mu.RLock()
-			callback := p.onDataReady
-			p.mu.RUnlock()
-
-			if callback != nil {
-				callback(stream, data)
-			}
 		}
 	}
 }
 
 // handleStreamClosed handles a closed stream
 func (p *Poller) handleStreamClosed(stream *Stream, err error) {
+	// Send event only - callback path removed to prevent duplication
 	p.sendEvent(&PollEvent{
 		Stream:   stream,
 		IsClosed: true,
 		Error:    err,
 	})
-
-	// Call callback if set
-	p.mu.RLock()
-	callback := p.onStreamClosed
-	p.mu.RUnlock()
-
-	if callback != nil {
-		callback(stream, err)
-	}
 }
 
 // sendEvent sends an event to the events channel

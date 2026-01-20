@@ -150,9 +150,9 @@ func TestPathManagerAddPath(t *testing.T) {
 	if total != 1 {
 		t.Errorf("Total paths = %d, want 1", total)
 	}
-	if available != 0 {
-		// New paths are in probing state, not available yet
-		t.Errorf("Available paths = %d, want 0 (probing)", available)
+	if available != 1 {
+		// Paths become Active after successful Connect()
+		t.Errorf("Available paths = %d, want 1 (active)", available)
 	}
 }
 

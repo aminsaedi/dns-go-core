@@ -416,7 +416,19 @@ func (c *Client) handleStreamData(stream *Stream, data []byte) {
 
 // handleStreamClosed handles a closed TCP stream
 func (c *Client) handleStreamClosed(stream *Stream, err error) {
+	// Only process if stream is not already closed
+	if stream.IsClosed() {
+		return
+	}
+
 	atomic.AddUint64(&c.stats.StreamsClosed, 1)
+
+	// Before closing, send a final poll to retrieve any pending data
+	// The TCP write side may still be open even if read side got EOF
+	c.sendFinalPoll(stream)
+
+	// Close the stream to remove it from the manager and prevent re-polling
+	stream.Close()
 
 	c.callbacks.Trigger(&CallbackEvent{
 		Type:     CallbackTypeStreamClosed,
@@ -426,6 +438,41 @@ func (c *Client) handleStreamClosed(stream *Stream, err error) {
 	})
 
 	c.streamCallbacks.TriggerClose(stream.ID)
+}
+
+// sendFinalPoll sends a final poll to retrieve any pending data for a closing stream
+func (c *Client) sendFinalPoll(stream *Stream) {
+	path := c.paths.SelectPath()
+	if path == nil {
+		return
+	}
+
+	// Encode empty data as a poll
+	queryData, _, err := c.dnsCodec.EncodeQuery([]byte{})
+	if err != nil {
+		return
+	}
+
+	if err := path.Send(queryData); err != nil {
+		return
+	}
+
+	// Wait for response with a short timeout
+	buffer := make([]byte, protocol.EDNS0UDPSize)
+	n, err := path.Receive(buffer, c.config.DNSTimeout)
+	if err != nil {
+		return
+	}
+
+	// Decode response
+	data, rcode, err := c.dnsCodec.DecodeResponse(buffer[:n])
+	if err != nil || rcode != dns.RcodeSuccess || len(data) == 0 {
+		return
+	}
+
+	// Write final response data to the stream's TCP connection
+	// The write side should still be open even if read side got EOF
+	stream.WriteToTCP(data)
 }
 
 // handlePollEvent handles events from the poller
@@ -592,6 +639,15 @@ func (c *Client) waitForPollResponse(path *ResolverPath) {
 	}
 
 	if len(data) > 0 {
+		// Write poll response data to all active streams
+		// (In a full QUIC implementation, the data would be tagged with stream ID)
+		streams := c.streams.GetAllStreams()
+		for _, stream := range streams {
+			if !stream.IsClosed() {
+				stream.Write(data)
+			}
+		}
+
 		c.callbacks.Trigger(&CallbackEvent{
 			Type:   CallbackTypePollResponse,
 			PathID: path.ID,
