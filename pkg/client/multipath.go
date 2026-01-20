@@ -131,6 +131,7 @@ func (p *ResolverPath) Connect() error {
 	}
 
 	p.conn = conn
+	p.SetState(PathStateActive) // Mark path as active after successful connection
 	return nil
 }
 

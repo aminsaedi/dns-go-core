@@ -657,9 +657,41 @@ func (s *Server) runIOCopier(stream *Stream) {
 	default:
 	}
 
-	// Close the stream if not already closed
+	// Start draining instead of closing immediately to allow client to poll pending data
 	if !stream.IsClosed() {
-		stream.Close()
+		if stream.StartDraining() {
+			s.log("Stream %d entering draining state", stream.ID)
+			// Start a goroutine to close the stream after drain timeout
+			s.wg.Add(1)
+			go s.drainStream(stream)
+		} else {
+			// If draining failed (already closed), just close
+			stream.Close()
+		}
+	}
+}
+
+// drainStream waits for the stream to drain or timeout, then closes it
+func (s *Server) drainStream(stream *Stream) {
+	defer s.wg.Done()
+
+	// Poll interval for checking drain status
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-s.ctx.Done():
+			stream.Close()
+			return
+		case <-ticker.C:
+			// Check if draining has expired or all data consumed
+			if stream.IsDrainingExpired() || (!stream.HasOutgoingData() && stream.IsDraining()) {
+				s.log("Stream %d finished draining, closing", stream.ID)
+				stream.Close()
+				return
+			}
+		}
 	}
 }
 
@@ -727,10 +759,19 @@ func (s *Server) SetCallbacks(callbacks *ServerCallbacks) {
 
 // Stats returns a copy of the server statistics
 func (s *Server) Stats() ServerStats {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	stats := s.stats
-	stats.ConnectionsActive = uint64(s.connections.Count())
+	// Use atomic operations to read stats since they're updated atomically
+	stats := ServerStats{
+		StartedAt:           s.stats.StartedAt, // Set at start, not modified concurrently
+		QueriesReceived:     atomic.LoadUint64(&s.stats.QueriesReceived),
+		ResponsesSent:       atomic.LoadUint64(&s.stats.ResponsesSent),
+		BytesFromClients:    atomic.LoadUint64(&s.stats.BytesFromClients),
+		BytesToClients:      atomic.LoadUint64(&s.stats.BytesToClients),
+		ConnectionsAccepted: atomic.LoadUint64(&s.stats.ConnectionsAccepted),
+		ConnectionsActive:   uint64(s.connections.Count()),
+		StreamsOpened:       atomic.LoadUint64(&s.stats.StreamsOpened),
+		StreamsClosed:       atomic.LoadUint64(&s.stats.StreamsClosed),
+		Errors:              atomic.LoadUint64(&s.stats.Errors),
+	}
 	return stats
 }
 

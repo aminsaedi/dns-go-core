@@ -21,6 +21,8 @@ const (
 	StreamStateClosing
 	// StreamStateClosed indicates a fully closed stream
 	StreamStateClosed
+	// StreamStateDraining indicates stream is draining outgoing data before closure
+	StreamStateDraining
 )
 
 // String returns the string representation of the stream state
@@ -34,6 +36,8 @@ func (s StreamState) String() string {
 		return "closing"
 	case StreamStateClosed:
 		return "closed"
+	case StreamStateDraining:
+		return "draining"
 	default:
 		return "unknown"
 	}
@@ -96,6 +100,12 @@ type Stream struct {
 
 	// bufferSize for the stream
 	bufferSize int
+
+	// drainingStarted is when the draining state started
+	drainingStarted time.Time
+
+	// drainingTimeout is the maximum time to wait while draining
+	drainingTimeout time.Duration
 }
 
 // StreamConfig holds configuration for stream creation
@@ -108,6 +118,9 @@ type StreamConfig struct {
 
 	// OutgoingQueueSize is the size of the outgoing data queue
 	OutgoingQueueSize int
+
+	// DrainingTimeout is the maximum time to wait while draining outgoing data
+	DrainingTimeout time.Duration
 }
 
 // DefaultStreamConfig returns default stream configuration
@@ -116,6 +129,7 @@ func DefaultStreamConfig() *StreamConfig {
 		BufferSize:        32 * 1024, // 32KB
 		IncomingQueueSize: 100,
 		OutgoingQueueSize: 100,
+		DrainingTimeout:   5 * time.Second, // Keep stream available for 5s after upstream closes
 	}
 }
 
@@ -128,18 +142,19 @@ func NewStream(id int64, connectionID string, config *StreamConfig) *Stream {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &Stream{
-		ID:           id,
-		ConnectionID: connectionID,
-		state:        int32(StreamStateNew),
-		createdAt:    time.Now(),
-		lastActivity: time.Now().UnixNano(),
-		ctx:          ctx,
-		cancel:       cancel,
-		readBuffer:   make([]byte, config.BufferSize),
-		writeBuffer:  make([]byte, config.BufferSize),
-		incomingData: make(chan []byte, config.IncomingQueueSize),
-		outgoingData: make(chan []byte, config.OutgoingQueueSize),
-		bufferSize:   config.BufferSize,
+		ID:              id,
+		ConnectionID:    connectionID,
+		state:           int32(StreamStateNew),
+		createdAt:       time.Now(),
+		lastActivity:    time.Now().UnixNano(),
+		ctx:             ctx,
+		cancel:          cancel,
+		readBuffer:      make([]byte, config.BufferSize),
+		writeBuffer:     make([]byte, config.BufferSize),
+		incomingData:    make(chan []byte, config.IncomingQueueSize),
+		outgoingData:    make(chan []byte, config.OutgoingQueueSize),
+		bufferSize:      config.BufferSize,
+		drainingTimeout: config.DrainingTimeout,
 	}
 }
 
@@ -175,10 +190,58 @@ func (s *Stream) IsActive() bool {
 	return s.State() == StreamStateActive
 }
 
-// IsClosed returns true if the stream is closed
+// IsDraining returns true if the stream is draining
+func (s *Stream) IsDraining() bool {
+	return s.State() == StreamStateDraining
+}
+
+// IsClosed returns true if the stream is closed (not including draining state)
 func (s *Stream) IsClosed() bool {
 	state := s.State()
 	return state == StreamStateClosed || state == StreamStateClosing
+}
+
+// StartDraining transitions the stream to draining state to allow pending data to be consumed.
+// It closes the upstream connection but keeps the stream available for polling.
+// Returns true if draining was started, false if stream was already closed.
+func (s *Stream) StartDraining() bool {
+	// Try to transition from Active to Draining
+	if !s.CompareAndSwapState(StreamStateActive, StreamStateDraining) {
+		// If not active, check if already draining
+		if s.State() == StreamStateDraining {
+			return true // Already draining
+		}
+		return false // Already closed
+	}
+
+	s.mu.Lock()
+	s.drainingStarted = time.Now()
+	// Close the upstream connection but keep the stream
+	if s.Upstream != nil {
+		s.Upstream.Close()
+	}
+	s.mu.Unlock()
+
+	s.updateActivity()
+	return true
+}
+
+// IsDrainingExpired returns true if the draining timeout has expired
+func (s *Stream) IsDrainingExpired() bool {
+	if s.State() != StreamStateDraining {
+		return false
+	}
+	s.mu.RLock()
+	started := s.drainingStarted
+	timeout := s.drainingTimeout
+	s.mu.RUnlock()
+	return time.Since(started) > timeout
+}
+
+// CanPoll returns true if the stream can be polled for outgoing data
+func (s *Stream) CanPoll() bool {
+	state := s.State()
+	return state == StreamStateActive || state == StreamStateDraining
 }
 
 // Context returns the stream context
