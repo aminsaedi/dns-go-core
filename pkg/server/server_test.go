@@ -386,21 +386,24 @@ func TestServerRegisterCallback(t *testing.T) {
 		MaxStreamsPerConnection: 10,
 	}
 
-	srv, _ := New(config)
+	srv, err := New(config)
+	if err != nil {
+		t.Fatalf("failed to create server: %v", err)
+	}
 
-	started := make(chan struct{})
+	startedCalled := false
 	srv.RegisterCallback(CallbackTypeServerStarted, func(event *CallbackEvent) {
-		close(started)
+		startedCalled = true
 	})
 
-	srv.Start()
+	// Start() triggers the callback synchronously before returning
+	if err := srv.Start(); err != nil {
+		t.Fatalf("failed to start server: %v", err)
+	}
 	defer srv.Stop()
 
-	// Wait for callback with timeout
-	select {
-	case <-started:
-		// Success
-	case <-time.After(2 * time.Second):
+	// The callback should have been called synchronously during Start()
+	if !startedCalled {
 		t.Error("expected server started callback to be called")
 	}
 }
