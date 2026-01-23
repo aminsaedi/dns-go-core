@@ -195,10 +195,17 @@ func TestServerConnectionManagement(t *testing.T) {
 
 		_ = server.HandleIncomingPacket(slot)
 
-		// Wait a bit for processing
-		time.Sleep(10 * time.Millisecond)
+		// Wait for connection to be created with timeout
+		var conn *ServerConnection
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			conn = server.GetConnection("conn-1")
+			if conn != nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 
-		conn := server.GetConnection("conn-1")
 		if conn == nil {
 			t.Error("Connection should be created")
 		}

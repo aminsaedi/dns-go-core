@@ -223,9 +223,11 @@ jobs:
             --domain=tunnel.test.local \
             --cert=certs/server.crt \
             --key=certs/server.key \
-            --verbose &
+            --verbose > /tmp/server.log 2>&1 &
           echo $! > /tmp/server.pid
           sleep 2
+          echo "Server started, checking log:"
+          cat /tmp/server.log || true
 
       - name: Start DNS tunnel server (HTTP target)
         run: |
@@ -236,9 +238,11 @@ jobs:
             --domain=http.tunnel.local \
             --cert=certs/server.crt \
             --key=certs/server.key \
-            --verbose &
+            --verbose > /tmp/http_server.log 2>&1 &
           echo $! > /tmp/http_server.pid
           sleep 2
+          echo "HTTP Server started, checking log:"
+          cat /tmp/http_server.log || true
 
       - name: Start DNS tunnel client (echo)
         run: |
@@ -247,9 +251,11 @@ jobs:
             --tcp-listen-addr=127.0.0.1 \
             --resolver=127.0.0.1:8853 \
             --domain=tunnel.test.local \
-            --verbose &
+            --verbose > /tmp/client.log 2>&1 &
           echo $! > /tmp/client.pid
           sleep 2
+          echo "Client started, checking log:"
+          cat /tmp/client.log || true
 
       - name: Start DNS tunnel client (HTTP)
         run: |
@@ -258,9 +264,11 @@ jobs:
             --tcp-listen-addr=127.0.0.1 \
             --resolver=127.0.0.1:8854 \
             --domain=http.tunnel.local \
-            --verbose &
+            --verbose > /tmp/http_client.log 2>&1 &
           echo $! > /tmp/http_client.pid
           sleep 2
+          echo "HTTP Client started, checking log:"
+          cat /tmp/http_client.log || true
 
       - name: Test tunnel - Basic connectivity
         run: |
@@ -418,41 +426,17 @@ jobs:
           echo "=== Process status ==="
           ps aux | grep -E "(dns-go|socat|python)" || true
           echo ""
-          echo "=== Echo server status ==="
-          if [ -f /tmp/echo.pid ]; then
-            echo "Echo PID: $(cat /tmp/echo.pid)"
-            kill -0 $(cat /tmp/echo.pid) 2>/dev/null && echo "Echo server running" || echo "Echo server NOT running"
-          fi
+          echo "=== DNS tunnel server (echo) log ==="
+          cat /tmp/server.log 2>/dev/null || echo "(no log file)"
           echo ""
-          echo "=== HTTP server status ==="
-          if [ -f /tmp/http.pid ]; then
-            echo "HTTP PID: $(cat /tmp/http.pid)"
-            kill -0 $(cat /tmp/http.pid) 2>/dev/null && echo "HTTP server running" || echo "HTTP server NOT running"
-          fi
+          echo "=== DNS tunnel server (HTTP) log ==="
+          cat /tmp/http_server.log 2>/dev/null || echo "(no log file)"
           echo ""
-          echo "=== DNS tunnel server (echo) status ==="
-          if [ -f /tmp/server.pid ]; then
-            echo "Server PID: $(cat /tmp/server.pid)"
-            kill -0 $(cat /tmp/server.pid) 2>/dev/null && echo "DNS server running" || echo "DNS server NOT running"
-          fi
+          echo "=== DNS tunnel client (echo) log ==="
+          cat /tmp/client.log 2>/dev/null || echo "(no log file)"
           echo ""
-          echo "=== DNS tunnel server (HTTP) status ==="
-          if [ -f /tmp/http_server.pid ]; then
-            echo "HTTP Server PID: $(cat /tmp/http_server.pid)"
-            kill -0 $(cat /tmp/http_server.pid) 2>/dev/null && echo "DNS HTTP server running" || echo "DNS HTTP server NOT running"
-          fi
-          echo ""
-          echo "=== DNS client (echo) status ==="
-          if [ -f /tmp/client.pid ]; then
-            echo "Client PID: $(cat /tmp/client.pid)"
-            kill -0 $(cat /tmp/client.pid) 2>/dev/null && echo "DNS client running" || echo "DNS client NOT running"
-          fi
-          echo ""
-          echo "=== DNS client (HTTP) status ==="
-          if [ -f /tmp/http_client.pid ]; then
-            echo "HTTP Client PID: $(cat /tmp/http_client.pid)"
-            kill -0 $(cat /tmp/http_client.pid) 2>/dev/null && echo "DNS HTTP client running" || echo "DNS HTTP client NOT running"
-          fi
+          echo "=== DNS tunnel client (HTTP) log ==="
+          cat /tmp/http_client.log 2>/dev/null || echo "(no log file)"
           echo ""
           echo "=== Test direct servers ==="
           echo "test" | timeout 2 nc -q 1 127.0.0.1 8080 2>/dev/null || echo "Echo server not responding"
@@ -462,8 +446,11 @@ jobs:
           echo "test" | timeout 2 nc -q 1 127.0.0.1 5201 2>/dev/null || echo "Echo tunnel not responding"
           timeout 2 curl -s http://127.0.0.1:5202/api.json || echo "HTTP tunnel not responding"
           echo ""
-          echo "=== Network ports ==="
-          ss -tlnp | grep -E "(8080|8081|8853|8854|5201|5202)" || true
+          echo "=== Network ports (TCP) ==="
+          ss -tlnp | grep -E "(8080|8081|5201|5202)" || true
+          echo ""
+          echo "=== Network ports (UDP) ==="
+          ss -ulnp | grep -E "(8853|8854)" || true
 
       - name: Cleanup
         if: always()
