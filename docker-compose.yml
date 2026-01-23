@@ -1,0 +1,78 @@
+# docker-compose.yml
+# Development and testing environment for dns-go-core
+
+services:
+  # Echo server for testing (upstream target)
+  echo-server:
+    image: alpine:3.19
+    command: ["nc", "-lk", "-p", "8080"]
+    networks:
+      - tunnel-net
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "8080"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+
+  # DNS tunnel server
+  server:
+    build:
+      context: .
+      target: server
+    command:
+      - "--dns-listen-port=8853"
+      - "--target-address=echo-server:8080"
+      - "--domain=tunnel.local"
+      - "--cert=/certs/server.crt"
+      - "--key=/certs/server.key"
+    volumes:
+      - ./test/certs:/certs:ro
+    ports:
+      - "8853:8853/udp"
+    networks:
+      - tunnel-net
+    depends_on:
+      echo-server:
+        condition: service_healthy
+    # Run as root for port binding, then drop privileges
+    user: "0:0"
+    cap_add:
+      - NET_BIND_SERVICE
+
+  # DNS tunnel client
+  client:
+    build:
+      context: .
+      target: client
+    command:
+      - "--tcp-listen-port=5201"
+      - "--resolver=server:8853"
+      - "--domain=tunnel.local"
+      - "--congestion-control=bbr"
+    ports:
+      - "5201:5201/tcp"
+    networks:
+      - tunnel-net
+    depends_on:
+      - server
+
+  # Development container with all tools
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    volumes:
+      - .:/workspace
+      - go-cache:/go/pkg/mod
+    working_dir: /workspace
+    networks:
+      - tunnel-net
+    stdin_open: true
+    tty: true
+
+networks:
+  tunnel-net:
+    driver: bridge
+
+volumes:
+  go-cache:

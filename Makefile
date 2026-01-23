@@ -1,4 +1,4 @@
-.PHONY: all build clean test test-coverage test-unit test-integration test-e2e test-all bench bench-protocol bench-dns bench-throughput bench-save lint fmt vet install help profile
+.PHONY: all build clean test test-coverage test-unit test-integration test-e2e test-all bench bench-protocol bench-dns bench-throughput bench-save lint fmt vet install help profile release release-linux release-darwin release-windows docker docker-client docker-server
 
 # Build variables
 BINARY_CLIENT=dns-go-client
@@ -21,24 +21,48 @@ all: clean lint test build
 
 help:
 	@echo "Available targets:"
+	@echo ""
+	@echo "Build:"
 	@echo "  build            - Build both client and server binaries"
+	@echo "  release          - Build release binaries for all platforms"
+	@echo "  release-linux    - Build Linux binaries (amd64, arm64)"
+	@echo "  release-darwin   - Build macOS binaries (amd64, arm64)"
+	@echo "  release-windows  - Build Windows binaries (amd64)"
+	@echo "  install          - Install binaries to $$GOPATH/bin"
 	@echo "  clean            - Remove build artifacts"
+	@echo ""
+	@echo "Testing:"
 	@echo "  test             - Run all tests (unit + integration)"
 	@echo "  test-unit        - Run unit tests only"
 	@echo "  test-integration - Run integration tests"
 	@echo "  test-e2e         - Run end-to-end tests"
 	@echo "  test-all         - Run all tests (unit + integration + e2e)"
 	@echo "  test-coverage    - Run tests with coverage report"
+	@echo "  check-coverage   - Verify 80% coverage threshold"
+	@echo "  fuzz             - Run fuzz tests"
+	@echo ""
+	@echo "Benchmarking:"
 	@echo "  bench            - Run all benchmarks"
 	@echo "  bench-protocol   - Run protocol benchmarks only"
 	@echo "  bench-dns        - Run DNS codec benchmarks only"
 	@echo "  bench-throughput - Run throughput benchmarks only"
 	@echo "  bench-save       - Run benchmarks and save results"
 	@echo "  profile          - Run CPU and memory profiling"
+	@echo ""
+	@echo "Code Quality:"
 	@echo "  lint             - Run golangci-lint"
 	@echo "  fmt              - Format code"
 	@echo "  vet              - Run go vet"
-	@echo "  install          - Install binaries to $$GOPATH/bin"
+	@echo "  dev              - Quick dev cycle (fmt, vet, test)"
+	@echo "  ci               - Full CI checks (lint, test, coverage)"
+	@echo ""
+	@echo "Docker:"
+	@echo "  docker           - Build all Docker images"
+	@echo "  docker-client    - Build client Docker image"
+	@echo "  docker-server    - Build server Docker image"
+	@echo "  docker-up        - Start services with docker-compose"
+	@echo "  docker-down      - Stop docker-compose services"
+	@echo "  docker-logs      - Follow docker-compose logs"
 
 build: build-client build-server
 
@@ -179,3 +203,61 @@ fuzz:
 	@echo "Running fuzz tests (30 seconds each)..."
 	$(GO) test -fuzz=FuzzDotify -fuzztime=30s ./pkg/protocol/...
 	$(GO) test -fuzz=FuzzEncodeData -fuzztime=30s ./pkg/protocol/...
+
+# Release version (set via environment or default to dev)
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
+RELEASE_DIR=release
+
+# Cross-platform build targets
+release: release-linux release-darwin release-windows
+	@echo "Release binaries built in $(RELEASE_DIR)/"
+	@ls -la $(RELEASE_DIR)/
+
+release-linux:
+	@echo "Building Linux binaries..."
+	@mkdir -p $(RELEASE_DIR)
+	GOOS=linux GOARCH=amd64 $(GO) build $(LDFLAGS) -o $(RELEASE_DIR)/$(BINARY_CLIENT)-linux-amd64 ./cmd/dns-go-client
+	GOOS=linux GOARCH=amd64 $(GO) build $(LDFLAGS) -o $(RELEASE_DIR)/$(BINARY_SERVER)-linux-amd64 ./cmd/dns-go-server
+	GOOS=linux GOARCH=arm64 $(GO) build $(LDFLAGS) -o $(RELEASE_DIR)/$(BINARY_CLIENT)-linux-arm64 ./cmd/dns-go-client
+	GOOS=linux GOARCH=arm64 $(GO) build $(LDFLAGS) -o $(RELEASE_DIR)/$(BINARY_SERVER)-linux-arm64 ./cmd/dns-go-server
+
+release-darwin:
+	@echo "Building macOS binaries..."
+	@mkdir -p $(RELEASE_DIR)
+	GOOS=darwin GOARCH=amd64 $(GO) build $(LDFLAGS) -o $(RELEASE_DIR)/$(BINARY_CLIENT)-darwin-amd64 ./cmd/dns-go-client
+	GOOS=darwin GOARCH=amd64 $(GO) build $(LDFLAGS) -o $(RELEASE_DIR)/$(BINARY_SERVER)-darwin-amd64 ./cmd/dns-go-server
+	GOOS=darwin GOARCH=arm64 $(GO) build $(LDFLAGS) -o $(RELEASE_DIR)/$(BINARY_CLIENT)-darwin-arm64 ./cmd/dns-go-client
+	GOOS=darwin GOARCH=arm64 $(GO) build $(LDFLAGS) -o $(RELEASE_DIR)/$(BINARY_SERVER)-darwin-arm64 ./cmd/dns-go-server
+
+release-windows:
+	@echo "Building Windows binaries..."
+	@mkdir -p $(RELEASE_DIR)
+	GOOS=windows GOARCH=amd64 $(GO) build $(LDFLAGS) -o $(RELEASE_DIR)/$(BINARY_CLIENT)-windows-amd64.exe ./cmd/dns-go-client
+	GOOS=windows GOARCH=amd64 $(GO) build $(LDFLAGS) -o $(RELEASE_DIR)/$(BINARY_SERVER)-windows-amd64.exe ./cmd/dns-go-server
+
+# Docker targets
+docker: docker-client docker-server
+	@echo "Docker images built"
+
+docker-client:
+	@echo "Building client Docker image..."
+	docker build --target client -t dns-go-client:$(VERSION) .
+
+docker-server:
+	@echo "Building server Docker image..."
+	docker build --target server -t dns-go-server:$(VERSION) .
+
+docker-push:
+	@echo "Pushing Docker images..."
+	docker push dns-go-client:$(VERSION)
+	docker push dns-go-server:$(VERSION)
+
+# Development with Docker Compose
+docker-up:
+	docker-compose up -d
+
+docker-down:
+	docker-compose down
+
+docker-logs:
+	docker-compose logs -f

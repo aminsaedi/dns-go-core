@@ -1,0 +1,309 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g., v1.0.0)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        type: boolean
+        default: false
+      draft:
+        description: 'Create as draft release'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          # macOS
+          - os: darwin
+            arch: amd64
+            name: macos-intel
+          - os: darwin
+            arch: arm64
+            name: macos-arm
+          # Linux
+          - os: linux
+            arch: amd64
+            name: linux-amd64
+          - os: linux
+            arch: arm64
+            name: linux-arm64
+          # Windows
+          - os: windows
+            arch: amd64
+            name: windows-amd64
+            ext: .exe
+          - os: windows
+            arch: arm64
+            name: windows-arm64
+            ext: .exe
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Build binaries
+        env:
+          GOOS: ${{ matrix.os }}
+          GOARCH: ${{ matrix.arch }}
+          CGO_ENABLED: 0
+        run: |
+          mkdir -p dist
+
+          # Build client
+          go build -ldflags="-s -w -X main.version=${{ inputs.version }}" \
+            -o dist/dns-go-client-${{ matrix.name }}${{ matrix.ext }} \
+            ./cmd/dns-go-client
+
+          # Build server
+          go build -ldflags="-s -w -X main.version=${{ inputs.version }}" \
+            -o dist/dns-go-server-${{ matrix.name }}${{ matrix.ext }} \
+            ./cmd/dns-go-server
+
+      - name: Create archive (Unix)
+        if: matrix.os != 'windows'
+        run: |
+          cd dist
+          tar -czvf dns-go-${{ matrix.name }}.tar.gz \
+            dns-go-client-${{ matrix.name }} \
+            dns-go-server-${{ matrix.name }}
+
+      - name: Create archive (Windows)
+        if: matrix.os == 'windows'
+        run: |
+          cd dist
+          zip dns-go-${{ matrix.name }}.zip \
+            dns-go-client-${{ matrix.name }}.exe \
+            dns-go-server-${{ matrix.name }}.exe
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: binaries-${{ matrix.name }}
+          path: dist/dns-go-${{ matrix.name }}.*
+          retention-days: 1
+
+  docker:
+    name: Build and Push Docker Images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata for client
+        id: meta-client
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-client
+          tags: |
+            type=raw,value=${{ inputs.version }}
+            type=raw,value=latest,enable=${{ inputs.prerelease == false }}
+
+      - name: Extract metadata for server
+        id: meta-server
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-server
+          tags: |
+            type=raw,value=${{ inputs.version }}
+            type=raw,value=latest,enable=${{ inputs.prerelease == false }}
+
+      - name: Extract metadata for combined
+        id: meta-combined
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=${{ inputs.version }}
+            type=raw,value=latest,enable=${{ inputs.prerelease == false }}
+
+      - name: Build and push client image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: client
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta-client.outputs.tags }}
+          labels: ${{ steps.meta-client.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VERSION=${{ inputs.version }}
+
+      - name: Build and push server image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: server
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta-server.outputs.tags }}
+          labels: ${{ steps.meta-server.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VERSION=${{ inputs.version }}
+
+      - name: Build and push combined image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta-combined.outputs.tags }}
+          labels: ${{ steps.meta-combined.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VERSION=${{ inputs.version }}
+
+  release:
+    name: Create Release
+    needs: [build, docker]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: binaries-*
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -la artifacts/
+
+      - name: Generate checksums
+        run: |
+          cd artifacts
+          sha256sum * > checksums-sha256.txt
+          cat checksums-sha256.txt
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.version }}
+          name: Release ${{ inputs.version }}
+          draft: ${{ inputs.draft }}
+          prerelease: ${{ inputs.prerelease }}
+          generate_release_notes: true
+          files: |
+            artifacts/*
+          body: |
+            ## dns-go-core ${{ inputs.version }}
+
+            High-performance DNS tunneling implementation in Go.
+
+            ### Downloads
+
+            | Platform | Architecture | Download |
+            |----------|--------------|----------|
+            | macOS | Intel (x86_64) | `dns-go-macos-intel.tar.gz` |
+            | macOS | Apple Silicon (arm64) | `dns-go-macos-arm.tar.gz` |
+            | Linux | x86_64 | `dns-go-linux-amd64.tar.gz` |
+            | Linux | arm64 | `dns-go-linux-arm64.tar.gz` |
+            | Windows | x86_64 | `dns-go-windows-amd64.zip` |
+            | Windows | arm64 | `dns-go-windows-arm64.zip` |
+
+            ### Docker Images
+
+            Images are available on GitHub Container Registry:
+
+            ```bash
+            # Client only
+            docker pull ghcr.io/${{ github.repository }}-client:${{ inputs.version }}
+
+            # Server only
+            docker pull ghcr.io/${{ github.repository }}-server:${{ inputs.version }}
+
+            # Combined (both client and server)
+            docker pull ghcr.io/${{ github.repository }}:${{ inputs.version }}
+            ```
+
+            **Supported architectures:** `linux/amd64`, `linux/arm64`
+
+            ### Verification
+
+            Verify downloads using the `checksums-sha256.txt` file:
+            ```bash
+            sha256sum -c checksums-sha256.txt
+            ```
+
+            ### Installation
+
+            **Unix/macOS:**
+            ```bash
+            tar -xzf dns-go-<platform>.tar.gz
+            chmod +x dns-go-client-* dns-go-server-*
+            sudo mv dns-go-client-* /usr/local/bin/dns-go-client
+            sudo mv dns-go-server-* /usr/local/bin/dns-go-server
+            ```
+
+            **Windows:**
+            Extract the zip file and add the binaries to your PATH.
+
+            **Docker:**
+            ```bash
+            # Run server
+            docker run -d --name dns-server \
+              -v /path/to/certs:/certs \
+              -p 53:53/udp \
+              ghcr.io/${{ github.repository }}-server:${{ inputs.version }} \
+              --dns-listen-port=53 \
+              --target-address=upstream:8080 \
+              --domain=tunnel.example.com \
+              --cert=/certs/cert.pem \
+              --key=/certs/key.pem
+
+            # Run client
+            docker run -d --name dns-client \
+              -p 5201:5201 \
+              ghcr.io/${{ github.repository }}-client:${{ inputs.version }} \
+              --tcp-listen-port=5201 \
+              --resolver=8.8.8.8:53 \
+              --domain=tunnel.example.com
+            ```
+
+            ### Quick Start
+
+            See the [README](https://github.com/${{ github.repository }}/blob/master/README.md) for full usage instructions.

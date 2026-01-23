@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -503,7 +504,7 @@ func TestCallbackRegistryConcurrency(t *testing.T) {
 	registry := NewCallbackRegistry()
 
 	var wg sync.WaitGroup
-	count := int64(0)
+	var count atomic.Int64
 
 	// Register handler
 	registry.Register(CallbackTypeStreamData, func(event *CallbackEvent) {
@@ -517,13 +518,13 @@ func TestCallbackRegistryConcurrency(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			registry.Trigger(&CallbackEvent{Type: CallbackTypeStreamData})
-			count++
+			count.Add(1)
 		}()
 	}
 
 	wg.Wait()
 
-	if count != 100 {
-		t.Errorf("expected 100 triggers, got %d", count)
+	if count.Load() != 100 {
+		t.Errorf("expected 100 triggers, got %d", count.Load())
 	}
 }

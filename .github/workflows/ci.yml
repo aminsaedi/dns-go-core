@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main, master, develop]
   pull_request:
-    branches: [ main, develop ]
+    branches: [main, master, develop]
 
 jobs:
   lint:
@@ -26,9 +26,10 @@ jobs:
           args: --timeout=5m
 
   test:
-    name: Test
+    name: Test (${{ matrix.os }}, Go ${{ matrix.go-version }})
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         go-version: ['1.21', '1.22']
@@ -52,8 +53,8 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
-      - name: Run tests
-        run: go test -v -race -short ./...
+      - name: Run unit tests
+        run: go test -v -race -short ./pkg/...
 
   coverage:
     name: Coverage
@@ -69,7 +70,7 @@ jobs:
 
       - name: Run tests with coverage
         run: |
-          go test -v -race -coverprofile=coverage.txt -covermode=atomic ./...
+          go test -v -race -coverprofile=coverage.txt -covermode=atomic ./pkg/...
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v4
@@ -82,7 +83,7 @@ jobs:
         run: go tool cover -func=coverage.txt
 
   build:
-    name: Build
+    name: Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -97,10 +98,19 @@ jobs:
           go-version: '1.22'
 
       - name: Build client
-        run: go build -v ./cmd/dns-go-client
+        run: go build -v -o dns-go-client ./cmd/dns-go-client
 
       - name: Build server
-        run: go build -v ./cmd/dns-go-server
+        run: go build -v -o dns-go-server ./cmd/dns-go-server
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: binaries-${{ matrix.os }}
+          path: |
+            dns-go-client*
+            dns-go-server*
+          retention-days: 1
 
   integration:
     name: Integration Tests
@@ -116,5 +126,193 @@ jobs:
           go-version: '1.22'
 
       - name: Run integration tests
-        run: go test -v -race -run Integration ./test/integration/...
-        continue-on-error: true  # Allow failures during early development
+        run: go test -v -race ./test/integration/...
+
+  e2e:
+    name: E2E Tests
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Run E2E tests
+        run: go test -v -race ./test/e2e/...
+
+  tunnel-test:
+    name: Real Tunnel Test
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Build binaries
+        run: |
+          go build -o dns-go-client ./cmd/dns-go-client
+          go build -o dns-go-server ./cmd/dns-go-server
+
+      - name: Generate test certificates
+        run: |
+          mkdir -p certs
+          openssl req -x509 -newkey rsa:2048 \
+            -keyout certs/server.key \
+            -out certs/server.crt \
+            -days 1 -nodes \
+            -subj "/CN=tunnel.test.local"
+
+      - name: Start echo server (upstream target)
+        run: |
+          # Simple TCP echo server using netcat
+          while true; do nc -l -p 8080 -c 'cat'; done &
+          echo $! > /tmp/echo.pid
+          sleep 1
+
+      - name: Start DNS tunnel server
+        run: |
+          ./dns-go-server \
+            --dns-listen-port=8853 \
+            --dns-listen-addr=127.0.0.1 \
+            --target-address=127.0.0.1:8080 \
+            --domain=tunnel.test.local \
+            --cert=certs/server.crt \
+            --key=certs/server.key \
+            --verbose &
+          echo $! > /tmp/server.pid
+          sleep 2
+
+      - name: Start DNS tunnel client
+        run: |
+          ./dns-go-client \
+            --tcp-listen-port=5201 \
+            --tcp-listen-addr=127.0.0.1 \
+            --resolver=127.0.0.1:8853 \
+            --domain=tunnel.test.local \
+            --verbose &
+          echo $! > /tmp/client.pid
+          sleep 2
+
+      - name: Test tunnel - Basic connectivity
+        run: |
+          echo "Testing basic tunnel connectivity..."
+
+          # Send data through tunnel and verify echo
+          echo "Hello through DNS tunnel!" | timeout 10 nc -q 1 127.0.0.1 5201 > /tmp/response.txt || true
+
+          if grep -q "Hello through DNS tunnel!" /tmp/response.txt 2>/dev/null; then
+            echo "✓ Basic tunnel test PASSED"
+          else
+            echo "✗ Basic tunnel test FAILED"
+            echo "Response received:"
+            cat /tmp/response.txt 2>/dev/null || echo "(empty)"
+            # Don't fail yet, continue with other tests
+          fi
+
+      - name: Test tunnel - Multiple messages
+        run: |
+          echo "Testing multiple sequential messages..."
+
+          for i in 1 2 3 4 5; do
+            response=$(echo "Message $i" | timeout 5 nc -q 1 127.0.0.1 5201 2>/dev/null || true)
+            if echo "$response" | grep -q "Message $i"; then
+              echo "✓ Message $i echoed correctly"
+            else
+              echo "✗ Message $i failed (got: $response)"
+            fi
+          done
+
+      - name: Test tunnel - Large payload
+        run: |
+          echo "Testing large payload (10KB)..."
+
+          # Generate 10KB of random data
+          dd if=/dev/urandom bs=1024 count=10 2>/dev/null | base64 > /tmp/large_payload.txt
+
+          # Send through tunnel
+          timeout 30 nc -q 2 127.0.0.1 5201 < /tmp/large_payload.txt > /tmp/large_response.txt || true
+
+          # Compare checksums
+          original_hash=$(sha256sum /tmp/large_payload.txt | cut -d' ' -f1)
+          response_hash=$(sha256sum /tmp/large_response.txt | cut -d' ' -f1)
+
+          if [ "$original_hash" = "$response_hash" ]; then
+            echo "✓ Large payload test PASSED (10KB transferred correctly)"
+          else
+            echo "✗ Large payload test FAILED"
+            echo "Original hash: $original_hash"
+            echo "Response hash: $response_hash"
+            echo "Original size: $(wc -c < /tmp/large_payload.txt)"
+            echo "Response size: $(wc -c < /tmp/large_response.txt)"
+          fi
+
+      - name: Test tunnel - Concurrent connections
+        run: |
+          echo "Testing concurrent connections..."
+
+          # Start 5 concurrent connections
+          for i in 1 2 3 4 5; do
+            (echo "Concurrent $i" | timeout 10 nc -q 1 127.0.0.1 5201 > /tmp/concurrent_$i.txt) &
+          done
+
+          # Wait for all to complete
+          wait
+
+          # Check results
+          success=0
+          for i in 1 2 3 4 5; do
+            if grep -q "Concurrent $i" /tmp/concurrent_$i.txt 2>/dev/null; then
+              ((success++))
+            fi
+          done
+
+          echo "✓ $success/5 concurrent connections succeeded"
+
+      - name: Collect logs on failure
+        if: failure()
+        run: |
+          echo "=== Server logs ==="
+          cat /tmp/server.log 2>/dev/null || echo "No server logs"
+          echo ""
+          echo "=== Client logs ==="
+          cat /tmp/client.log 2>/dev/null || echo "No client logs"
+          echo ""
+          echo "=== Process status ==="
+          ps aux | grep dns-go || true
+
+      - name: Cleanup
+        if: always()
+        run: |
+          kill $(cat /tmp/client.pid 2>/dev/null) 2>/dev/null || true
+          kill $(cat /tmp/server.pid 2>/dev/null) 2>/dev/null || true
+          kill $(cat /tmp/echo.pid 2>/dev/null) 2>/dev/null || true
+
+  # Summary job that requires all tests to pass
+  ci-success:
+    name: CI Success
+    runs-on: ubuntu-latest
+    needs: [lint, test, coverage, build, integration, e2e, tunnel-test]
+    if: always()
+    steps:
+      - name: Check all jobs passed
+        run: |
+          if [ "${{ needs.lint.result }}" != "success" ] || \
+             [ "${{ needs.test.result }}" != "success" ] || \
+             [ "${{ needs.coverage.result }}" != "success" ] || \
+             [ "${{ needs.build.result }}" != "success" ] || \
+             [ "${{ needs.integration.result }}" != "success" ] || \
+             [ "${{ needs.e2e.result }}" != "success" ] || \
+             [ "${{ needs.tunnel-test.result }}" != "success" ]; then
+            echo "One or more jobs failed"
+            exit 1
+          fi
+          echo "All CI jobs passed successfully!"

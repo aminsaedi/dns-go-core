@@ -428,13 +428,16 @@ func TestStreamManagerFindIdleStreams(t *testing.T) {
 	stream, _ := manager.AddPendingStream(conn, nil)
 	manager.ActivateStream(stream.LocalID, 1)
 
-	// Immediately, no idle streams
+	// Immediately, no idle streams with 1 hour threshold
 	idle := manager.FindIdleStreams(1 * time.Hour)
 	if len(idle) != 0 {
 		t.Errorf("FindIdleStreams(1h) found %d streams, want 0", len(idle))
 	}
 
-	// With zero threshold, should find all
+	// Wait a tiny bit so the stream becomes idle (idle duration > 0)
+	time.Sleep(1 * time.Millisecond)
+
+	// With zero threshold, should find all streams that have been idle > 0
 	idle = manager.FindIdleStreams(0)
 	if len(idle) != 1 {
 		t.Errorf("FindIdleStreams(0) found %d streams, want 1", len(idle))

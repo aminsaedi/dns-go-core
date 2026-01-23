@@ -3,6 +3,7 @@ package sockloop
 import (
 	"context"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -202,10 +203,10 @@ func TestServerLoopIntegration(t *testing.T) {
 	codec := dns.NewServerCodec("example.com", 0)
 	loop := NewServerLoop(config, codec)
 
-	var queryReceived bool
+	var queryReceived atomic.Bool
 	loop.SetCallbacks(
 		func(peerAddr *net.UDPAddr, data []byte) ([]byte, error) {
-			queryReceived = true
+			queryReceived.Store(true)
 			return []byte("echo"), nil
 		},
 		func(err error) {},
@@ -243,7 +244,7 @@ func TestServerLoopIntegration(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	// Query should have been received
-	if !queryReceived {
+	if !queryReceived.Load() {
 		t.Error("Query should have been received by handler")
 	}
 }

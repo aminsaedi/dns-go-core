@@ -405,7 +405,22 @@ func (s *Server) GetConnections() []*ServerConnection {
 func (s *Server) Stats() ServerStats {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.stats
+
+	// Use atomic loads for fields that are updated with atomic.AddUint64
+	return ServerStats{
+		ConnectionsAccepted: atomic.LoadUint64(&s.stats.ConnectionsAccepted),
+		ConnectionsActive:   atomic.LoadUint64(&s.stats.ConnectionsActive),
+		ConnectionsClosed:   atomic.LoadUint64(&s.stats.ConnectionsClosed),
+		BytesSent:           atomic.LoadUint64(&s.stats.BytesSent),
+		BytesReceived:       atomic.LoadUint64(&s.stats.BytesReceived),
+		PacketsSent:         atomic.LoadUint64(&s.stats.PacketsSent),
+		PacketsReceived:     atomic.LoadUint64(&s.stats.PacketsReceived),
+		StreamsOpened:       atomic.LoadUint64(&s.stats.StreamsOpened),
+		StreamsClosed:       atomic.LoadUint64(&s.stats.StreamsClosed),
+		StartedAt:           s.stats.StartedAt,
+		LastActivityAt:      s.stats.LastActivityAt,
+		ErrorCount:          atomic.LoadUint64(&s.stats.ErrorCount),
+	}
 }
 
 // State returns the current server state.

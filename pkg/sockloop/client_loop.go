@@ -89,8 +89,8 @@ type ClientLoop struct {
 	// pendingMu protects pendingQueries
 	pendingMu sync.RWMutex
 
-	// currentResolver is the current resolver for round-robin
-	currentResolver int
+	// currentResolver is the current resolver for round-robin (atomic)
+	currentResolver atomic.Int64
 
 	// onResponse is called when a response is received
 	onResponse func(pathID int, data []byte)
@@ -225,9 +225,9 @@ func (l *ClientLoop) selectResolver() *ResolverInfo {
 		return nil
 	}
 
-	// Round-robin selection
-	l.currentResolver = (l.currentResolver + 1) % len(available)
-	return available[l.currentResolver]
+	// Round-robin selection (atomic increment)
+	idx := int(l.currentResolver.Add(1)) % len(available)
+	return available[idx]
 }
 
 // Start starts the client loop

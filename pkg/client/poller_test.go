@@ -199,9 +199,9 @@ func TestTCPAcceptorAcceptConnection(t *testing.T) {
 		t.Fatalf("NewTCPAcceptor() error = %v", err)
 	}
 
-	var streamReceived *Stream
+	var streamReceived atomic.Pointer[Stream]
 	acceptor.SetOnNewStream(func(s *Stream) {
-		streamReceived = s
+		streamReceived.Store(s)
 	})
 
 	acceptor.Start()
@@ -222,7 +222,7 @@ func TestTCPAcceptorAcceptConnection(t *testing.T) {
 		t.Errorf("AcceptedCount = %d, want 1", stats.AcceptedCount)
 	}
 
-	if streamReceived == nil {
+	if streamReceived.Load() == nil {
 		t.Error("Stream should have been received")
 	}
 }

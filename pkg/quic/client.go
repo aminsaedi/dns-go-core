@@ -411,8 +411,19 @@ func (c *Client) Stats() ClientStats {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	stats := c.stats
-	return stats
+	// Use atomic loads for fields that are updated with atomic.AddUint64
+	return ClientStats{
+		BytesSent:       atomic.LoadUint64(&c.stats.BytesSent),
+		BytesReceived:   atomic.LoadUint64(&c.stats.BytesReceived),
+		PacketsSent:     atomic.LoadUint64(&c.stats.PacketsSent),
+		PacketsReceived: atomic.LoadUint64(&c.stats.PacketsReceived),
+		StreamsOpened:   atomic.LoadUint64(&c.stats.StreamsOpened),
+		StreamsClosed:   atomic.LoadUint64(&c.stats.StreamsClosed),
+		ConnectedAt:     c.stats.ConnectedAt,
+		LastActivityAt:  c.stats.LastActivityAt,
+		ErrorCount:      atomic.LoadUint64(&c.stats.ErrorCount),
+		RetransmitCount: atomic.LoadUint64(&c.stats.RetransmitCount),
+	}
 }
 
 // State returns the current client state.

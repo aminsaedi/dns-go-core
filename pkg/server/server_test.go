@@ -303,8 +303,8 @@ func TestServerStartStop(t *testing.T) {
 		MaxStreamsPerConnection: 10,
 	}
 
-	// Work around validation - use port 5353 for the test
-	config.DNSListenPort = 5353
+	// Use a high unprivileged port for the test (avoiding 5353 which is mDNS)
+	config.DNSListenPort = 15353
 
 	srv, err := New(config)
 	if err != nil {

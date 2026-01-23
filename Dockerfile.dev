@@ -1,0 +1,27 @@
+# Dockerfile.dev
+# Development container with all tools
+
+FROM golang:1.22-alpine
+
+# Install development tools
+RUN apk add --no-cache \
+    git \
+    make \
+    bash \
+    curl \
+    openssl \
+    ca-certificates \
+    netcat-openbsd
+
+# Install golangci-lint
+RUN curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b /usr/local/bin v1.55.2
+
+# Set Go environment
+ENV CGO_ENABLED=0
+ENV GOOS=linux
+
+# Create workspace
+WORKDIR /workspace
+
+# Default command
+CMD ["bash"]

@@ -267,12 +267,12 @@ func TestPathManagerGetPaths(t *testing.T) {
 func TestPathManagerCallbacks(t *testing.T) {
 	manager := NewPathManager(nil)
 
-	var addedID, removedID int
-	var addedCalled, removedCalled bool
+	var addedID, removedID atomic.Int64
+	var addedCalled, removedCalled atomic.Bool
 
 	manager.SetCallbacks(
-		func(id int) { addedCalled = true; addedID = id },
-		func(id int) { removedCalled = true; removedID = id },
+		func(id int) { addedCalled.Store(true); addedID.Store(int64(id)) },
+		func(id int) { removedCalled.Store(true); removedID.Store(int64(id)) },
 		nil,
 	)
 
@@ -283,11 +283,11 @@ func TestPathManagerCallbacks(t *testing.T) {
 	// Wait for async callback
 	time.Sleep(10 * time.Millisecond)
 
-	if !addedCalled {
+	if !addedCalled.Load() {
 		t.Error("OnPathAdded callback not called")
 	}
-	if addedID != path.ID {
-		t.Errorf("OnPathAdded ID = %d, want %d", addedID, path.ID)
+	if int(addedID.Load()) != path.ID {
+		t.Errorf("OnPathAdded ID = %d, want %d", addedID.Load(), path.ID)
 	}
 
 	// Remove path
@@ -296,11 +296,11 @@ func TestPathManagerCallbacks(t *testing.T) {
 	// Wait for async callback
 	time.Sleep(10 * time.Millisecond)
 
-	if !removedCalled {
+	if !removedCalled.Load() {
 		t.Error("OnPathRemoved callback not called")
 	}
-	if removedID != path.ID {
-		t.Errorf("OnPathRemoved ID = %d, want %d", removedID, path.ID)
+	if int(removedID.Load()) != path.ID {
+		t.Errorf("OnPathRemoved ID = %d, want %d", removedID.Load(), path.ID)
 	}
 }
 
