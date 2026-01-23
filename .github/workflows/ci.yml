@@ -389,7 +389,12 @@ jobs:
 
           # Test SSH connection through tunnel (just verify banner/handshake)
           # SSH servers send a version banner on connect
-          BANNER=$(timeout 10 bash -c 'exec 3<>/dev/tcp/127.0.0.1/5203; cat <&3' 2>/dev/null | head -1 || true)
+          # Use sleep with nc to keep connection open for DNS tunnel polling
+          (sleep 10) | timeout 20 nc 127.0.0.1 5203 > /tmp/ssh_response.txt 2>/dev/null || true
+          BANNER=$(head -1 /tmp/ssh_response.txt 2>/dev/null)
+
+          echo "SSH banner response:"
+          cat /tmp/ssh_response.txt 2>/dev/null || echo "(empty)"
 
           if echo "$BANNER" | grep -q "SSH"; then
             echo "✓ SSH traffic test PASSED - Received SSH banner: $BANNER"
