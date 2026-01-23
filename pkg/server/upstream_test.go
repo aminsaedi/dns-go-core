@@ -229,8 +229,9 @@ func TestUpstreamManagerGet(t *testing.T) {
 func TestDefaultIOCopierConfig(t *testing.T) {
 	config := DefaultIOCopierConfig()
 
-	if config.BufferSize != 32*1024 {
-		t.Errorf("expected BufferSize=32768, got %d", config.BufferSize)
+	// BufferSize must fit in a single DNS response (EDNS0 size 1232 bytes minus overhead)
+	if config.BufferSize != 900 {
+		t.Errorf("expected BufferSize=900, got %d", config.BufferSize)
 	}
 	if config.FlushInterval != 10*time.Millisecond {
 		t.Errorf("expected FlushInterval=10ms, got %v", config.FlushInterval)

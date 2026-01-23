@@ -510,7 +510,10 @@ type IOCopierConfig struct {
 // DefaultIOCopierConfig returns default copier configuration
 func DefaultIOCopierConfig() *IOCopierConfig {
 	return &IOCopierConfig{
-		BufferSize:    32 * 1024,
+		// BufferSize must be small enough to fit in a single DNS response.
+		// EDNS0 size is 1232 bytes, minus DNS headers/question/TXT overhead (~200 bytes).
+		// Using 900 bytes to leave room for DNS packet structure.
+		BufferSize:    900,
 		FlushInterval: 10 * time.Millisecond,
 	}
 }
