@@ -236,6 +236,7 @@ func main() {
 		DNSTimeout:        2 * time.Second,
 		PollInterval:      50 * time.Millisecond,
 		MaxRetries:        3,
+		Debug:             verbose,
 	}
 
 	// Validate configuration

@@ -295,16 +295,14 @@ jobs:
 
       - name: Test tunnel - HTTP GET request (simulates web browsing)
         run: |
-          echo "Testing HTTP GET request through tunnel..."
+          echo "Testing HTTP GET request through tunnel using curl..."
 
-          # Use raw HTTP request through nc with sleep to allow polling
-          # The sleep keeps stdin open while the client polls for the response
-          (printf "GET /api.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 10) | timeout 30 nc 127.0.0.1 5202 > /tmp/http_response.txt 2>/dev/null || true
+          # Use curl for HTTP requests - this simulates real browser behavior
+          RESPONSE=$(curl -s --max-time 15 http://127.0.0.1:5202/api.json 2>/dev/null) || true
 
-          echo "Raw response:"
-          cat /tmp/http_response.txt
+          echo "Response: $RESPONSE"
 
-          if grep -q 'status.*ok' /tmp/http_response.txt 2>/dev/null; then
+          if echo "$RESPONSE" | grep -q 'status.*ok'; then
             echo "✓ HTTP GET test PASSED"
           else
             echo "✗ HTTP GET test FAILED"
@@ -319,13 +317,12 @@ jobs:
 
           for i in 1 2 3; do
             echo "Request $i..."
-            (printf "GET /api.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 10) | timeout 30 nc 127.0.0.1 5202 > /tmp/http_response_$i.txt 2>/dev/null || true
+            RESPONSE=$(curl -s --max-time 15 http://127.0.0.1:5202/api.json 2>/dev/null) || true
 
-            if grep -q 'status.*ok' /tmp/http_response_$i.txt 2>/dev/null; then
-              echo "✓ Request $i: PASSED"
+            if echo "$RESPONSE" | grep -q 'status.*ok'; then
+              echo "✓ Request $i: PASSED - Response: $RESPONSE"
             else
-              echo "✗ Request $i: FAILED"
-              cat /tmp/http_response_$i.txt 2>/dev/null || echo "(empty)"
+              echo "✗ Request $i: FAILED - Response: $RESPONSE"
               ALL_PASSED=false
             fi
             sleep 2

@@ -686,8 +686,11 @@ func (s *Server) drainStream(stream *Stream) {
 			stream.Close()
 			return
 		case <-ticker.C:
-			// Check if draining has expired or all data consumed
-			if stream.IsDrainingExpired() || (!stream.HasOutgoingData() && stream.IsDraining()) {
+			// Only close when draining timeout has expired.
+			// Don't close early based on empty queue - there's a race condition
+			// where the client might poll and dequeue data before we check,
+			// causing premature closure before the client receives the response.
+			if stream.IsDrainingExpired() {
 				s.log("Stream %d finished draining, closing", stream.ID)
 				stream.Close()
 				return

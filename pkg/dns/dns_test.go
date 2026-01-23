@@ -347,6 +347,60 @@ func TestGetQueryType(t *testing.T) {
 	}
 }
 
+func TestUnescapeTXTString(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  []byte
+	}{
+		{
+			name:  "plain text",
+			input: "hello world",
+			want:  []byte("hello world"),
+		},
+		{
+			name:  "escaped CR LF",
+			input: "HTTP/1.0 200 OK\\013\\010Server: Test",
+			want:  []byte("HTTP/1.0 200 OK\r\nServer: Test"),
+		},
+		{
+			name:  "escaped backslash",
+			input: "path\\\\to\\\\file",
+			want:  []byte("path\\to\\file"),
+		},
+		{
+			name:  "escaped quote",
+			input: `{\"status\":\"ok\"}`,
+			want:  []byte(`{"status":"ok"}`),
+		},
+		{
+			name:  "mixed escapes",
+			input: "line1\\013\\010{\\\"key\\\":\\\"value\\\"}",
+			want:  []byte("line1\r\n{\"key\":\"value\"}"),
+		},
+		{
+			name:  "null byte",
+			input: "before\\000after",
+			want:  []byte("before\x00after"),
+		},
+		{
+			name:  "high byte value",
+			input: "byte\\255here",
+			want:  []byte("byte\xffhere"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := unescapeTXTString(tt.input)
+			if string(got) != string(tt.want) {
+				t.Errorf("unescapeTXTString(%q) = %q (hex: %x), want %q (hex: %x)",
+					tt.input, got, got, tt.want, tt.want)
+			}
+		})
+	}
+}
+
 func TestGetRcodeString(t *testing.T) {
 	if GetRcodeString(RcodeSuccess) != "NOERROR" {
 		t.Error("GetRcodeString(Success) should return 'NOERROR'")

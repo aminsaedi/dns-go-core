@@ -197,13 +197,52 @@ func ExtractTXTData(msg *dns.Msg) ([]byte, error) {
 			// TXT records can have multiple strings, concatenate them
 			var data []byte
 			for _, s := range txt.Txt {
-				data = append(data, []byte(s)...)
+				// The miekg/dns library escapes non-printable bytes as \DDD
+				// We need to unescape them back to binary
+				data = append(data, unescapeTXTString(s)...)
 			}
 			return data, nil
 		}
 	}
 
 	return nil, ErrInvalidAnswerCount
+}
+
+// unescapeTXTString unescapes a TXT string that may contain escape sequences
+// The miekg/dns library escapes:
+// - Non-printable characters as \DDD (decimal)
+// - Backslash as \\
+// - Double quote as \"
+func unescapeTXTString(s string) []byte {
+	var result []byte
+	i := 0
+	for i < len(s) {
+		if s[i] == '\\' && i+1 < len(s) {
+			// Check for \DDD escape sequence (decimal digits)
+			if i+3 < len(s) && isDigit(s[i+1]) && isDigit(s[i+2]) && isDigit(s[i+3]) {
+				// Parse decimal value
+				val := int(s[i+1]-'0')*100 + int(s[i+2]-'0')*10 + int(s[i+3]-'0')
+				if val <= 255 {
+					result = append(result, byte(val))
+					i += 4
+					continue
+				}
+			}
+			// Handle single-character escapes: \\, \", etc.
+			// In DNS TXT, any character after \ is the literal character
+			result = append(result, s[i+1])
+			i += 2
+			continue
+		}
+		result = append(result, s[i])
+		i++
+	}
+	return result
+}
+
+// isDigit returns true if c is an ASCII digit
+func isDigit(c byte) bool {
+	return c >= '0' && c <= '9'
 }
 
 // ValidateQuery validates a DNS query message

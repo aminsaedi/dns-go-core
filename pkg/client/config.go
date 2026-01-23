@@ -100,6 +100,10 @@ type Config struct {
 	// MaxRetries is the maximum number of retries for failed operations
 	// Default: 3
 	MaxRetries int
+
+	// Debug enables debug logging
+	// Default: false
+	Debug bool
 }
 
 // DefaultConfig returns a Config with sensible defaults
