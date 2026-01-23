@@ -553,6 +553,7 @@ func (c *IOCopier) Start() {
 // copyUpstreamToClient copies data from upstream TCP to the client via DNS
 func (c *IOCopier) copyUpstreamToClient() {
 	defer c.wg.Done()
+	defer c.cancel() // Cancel context when upstream read finishes to stop client-to-upstream copy
 
 	buf := make([]byte, c.config.BufferSize)
 

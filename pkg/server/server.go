@@ -526,20 +526,24 @@ func (s *Server) processQuicData(peerAddr *net.UDPAddr, data []byte) ([]byte, er
 	conn.UpdateActivity()
 
 	// Get or create a stream for this data
-	// In a real implementation, stream ID would be extracted from QUIC headers
-	// For now, we use a simple approach of one stream per connection
+	// Find an active stream for this connection, or create a new one
+	// Streams in DRAINING/CLOSING/CLOSED states cannot accept new data
 	streams := s.streams.GetStreamsByConnection(connID)
 	var stream *Stream
-	if len(streams) == 0 {
-		// Create new stream
+	for _, st := range streams {
+		if st.IsActive() {
+			stream = st
+			break
+		}
+	}
+	if stream == nil {
+		// No active stream found, create a new one
 		var err error
 		stream, err = s.createStream(connID)
 		if err != nil {
 			s.log("Failed to create stream: %v", err)
 			return nil, err
 		}
-	} else {
-		stream = streams[0]
 	}
 
 	// Enqueue the incoming data
