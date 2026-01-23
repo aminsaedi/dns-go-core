@@ -440,39 +440,67 @@ func (c *Client) handleStreamClosed(stream *Stream, err error) {
 	c.streamCallbacks.TriggerClose(stream.ID)
 }
 
-// sendFinalPoll sends a final poll to retrieve any pending data for a closing stream
+// sendFinalPoll drains all remaining data from the server for a closing stream.
+// This is critical for echo/bidirectional traffic where data may still be
+// queued on the server when the client's TCP read side closes.
 func (c *Client) sendFinalPoll(stream *Stream) {
 	path := c.paths.SelectPath()
 	if path == nil {
 		return
 	}
 
-	// Encode empty data as a poll
-	queryData, _, err := c.dnsCodec.EncodeQuery([]byte{})
-	if err != nil {
-		return
-	}
-
-	if err := path.Send(queryData); err != nil {
-		return
-	}
-
-	// Wait for response with a short timeout
 	buffer := make([]byte, protocol.EDNS0UDPSize)
-	n, err := path.Receive(buffer, c.config.DNSTimeout)
-	if err != nil {
-		return
-	}
+	emptyResponses := 0
+	const maxEmptyResponses = 10             // Allow some retries for remaining data
+	const retryDelay = 50 * time.Millisecond // Short delay between polls
 
-	// Decode response
-	data, rcode, err := c.dnsCodec.DecodeResponse(buffer[:n])
-	if err != nil || rcode != dns.RcodeSuccess || len(data) == 0 {
-		return
-	}
+	for {
+		// Encode empty data as a poll
+		queryData, _, err := c.dnsCodec.EncodeQuery([]byte{})
+		if err != nil {
+			return
+		}
 
-	// Write final response data to the stream's TCP connection
-	// The write side should still be open even if read side got EOF
-	_, _ = stream.WriteToTCP(data)
+		if err := path.Send(queryData); err != nil {
+			return
+		}
+
+		// Wait for response with a short timeout
+		n, err := path.Receive(buffer, c.config.DNSTimeout)
+		if err != nil {
+			return
+		}
+
+		// Decode response
+		data, rcode, err := c.dnsCodec.DecodeResponse(buffer[:n])
+		if err != nil {
+			return
+		}
+
+		// NXDOMAIN means no connection exists on server - stop polling
+		if rcode == dns.RcodeNameError {
+			return
+		}
+
+		// Empty response - might still have more data coming
+		if len(data) == 0 {
+			emptyResponses++
+			if emptyResponses >= maxEmptyResponses {
+				return // Give up after too many empty responses
+			}
+			time.Sleep(retryDelay)
+			continue
+		}
+
+		// Reset counter when we get data
+		emptyResponses = 0
+
+		// Write response data to the stream's TCP connection
+		// The write side should still be open even if read side got EOF
+		if _, err := stream.WriteToTCP(data); err != nil {
+			return // Write side also closed, stop trying
+		}
+	}
 }
 
 // handlePollEvent handles events from the poller
