@@ -248,6 +248,7 @@ func (s *ServerCodec) GetEDNS0UDPSize() uint16 {
 
 // splitTXTData splits data into chunks suitable for TXT records.
 // TXT records have a maximum of 255 bytes per string, so we split longer data.
+// The data is escaped for the miekg/dns library which interprets escape sequences.
 func splitTXTData(data []byte) []string {
 	const maxTXTLength = 255
 
@@ -255,22 +256,48 @@ func splitTXTData(data []byte) []string {
 		return nil
 	}
 
-	if len(data) <= maxTXTLength {
-		return []string{string(data)}
-	}
-
-	// Split into chunks
+	// Split into chunks and escape each chunk
 	var chunks []string
 	for len(data) > 0 {
 		chunkSize := maxTXTLength
 		if chunkSize > len(data) {
 			chunkSize = len(data)
 		}
-		chunks = append(chunks, string(data[:chunkSize]))
+		chunks = append(chunks, escapeTXTString(data[:chunkSize]))
 		data = data[chunkSize:]
 	}
 
 	return chunks
+}
+
+// escapeTXTString escapes binary data for use in TXT records.
+// The miekg/dns library interprets escape sequences when packing,
+// so we must escape backslashes and non-printable characters.
+func escapeTXTString(data []byte) string {
+	// Estimate buffer size: worst case is 4 bytes per input byte (\DDD)
+	buf := make([]byte, 0, len(data)*4)
+
+	for _, b := range data {
+		switch {
+		case b == '\\':
+			// Escape backslash as double backslash
+			buf = append(buf, '\\', '\\')
+		case b == '"':
+			// Escape double quote
+			buf = append(buf, '\\', '"')
+		case b < 32 || b > 126:
+			// Non-printable: escape as \DDD (decimal)
+			buf = append(buf, '\\',
+				'0'+b/100,
+				'0'+(b/10)%10,
+				'0'+b%10)
+		default:
+			// Printable ASCII, no escaping needed
+			buf = append(buf, b)
+		}
+	}
+
+	return string(buf)
 }
 
 // ProcessQuery is a convenience function that decodes a query, processes it,

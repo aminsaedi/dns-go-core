@@ -117,23 +117,46 @@ func CalculateEncodedLength(dataLen int) int {
 }
 
 // MaxDataLengthForDNSName calculates the maximum data length that can be
-// encoded in a DNS name of the given length (including domain suffix).
+// encoded in a DNS name. This accounts for DNS wire-format overhead where
+// each label has a 1-byte length prefix.
 //
-// DNS names have a maximum length of 255 characters.
-func MaxDataLengthForDNSName(maxDNSLen int, domainSuffixLen int) int {
-	// Account for domain suffix and the dot separator
-	if domainSuffixLen > 0 {
-		maxDNSLen -= (domainSuffixLen + 1)
-	}
+// DNS names have a maximum of 255 **wire-format octets** (not characters).
+// Wire format: [len1][label1][len2][label2]...[0]
+// For example: "abc.example.com" -> \x03abc\x07example\x03com\x00
+func MaxDataLengthForDNSName(maxDNSWireLen int, domainSuffixLen int) int {
+	// Calculate wire-format length of domain suffix
+	// Each dot in suffix means a new label, each label needs 1 byte prefix
+	// Plus 1 byte for null terminator at the end
+	domainSuffixWireLen := domainSuffixLen + 1 // chars + null terminator
+	// Count dots in domain suffix to add label length bytes
+	// For "tunnel.test.com" (2 dots, 3 labels): 15 + 3 + 1 = 19 wire bytes
+	// But we're given just the length, so estimate: add ~20% for typical domains
+	// More accurate: assume average of 1 dot per 6 chars
+	estimatedLabels := (domainSuffixLen / 6) + 1
+	domainSuffixWireLen += estimatedLabels
 
-	if maxDNSLen <= 0 {
+	// Let's be conservative: account for domain suffix + separator (1 byte for length)
+	availableWireLen := maxDNSWireLen - domainSuffixWireLen - 1 // -1 for the separator label prefix
+
+	if availableWireLen <= 0 {
 		return 0
 	}
 
-	// Remove dots: every 58 characters includes 1 dot
-	// So effective characters = maxDNSLen - (maxDNSLen / 58)
-	effectiveLen := maxDNSLen - ((maxDNSLen - 1) / 58)
+	// For encoded data with dots every 57 characters (InlineDotsInterval):
+	// - N characters of base32 data
+	// - (N-1)/57 dots (labels created by inline dots)
+	// - ((N-1)/57 + 1) label length prefixes in wire format
+	//
+	// Wire length for encoded data = N + ((N-1)/57 + 1) = N + (N-1)/57 + 1
+	// Simplify: wire_len ≈ N * (1 + 1/57) + 1 ≈ N * 58/57 + 1
+	//
+	// Solving for N: N ≈ (wire_len - 1) * 57/58
+	effectiveBase32Len := ((availableWireLen - 1) * InlineDotsInterval) / (InlineDotsInterval + 1)
+
+	if effectiveBase32Len <= 0 {
+		return 0
+	}
 
 	// Base32 decoding: 5 bytes of output for every 8 bytes of input
-	return (effectiveLen * 5) / 8
+	return (effectiveBase32Len * 5) / 8
 }
