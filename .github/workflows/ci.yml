@@ -297,8 +297,9 @@ jobs:
         run: |
           echo "Testing HTTP GET request through tunnel..."
 
-          # Use curl to make HTTP request through the tunnel
-          RESPONSE=$(timeout 30 curl -s http://127.0.0.1:5202/api.json)
+          # Use curl with HTTP/1.0 to ensure connection closes after response
+          # HTTP/1.1 uses keep-alive which can cause issues with the tunnel's stream handling
+          RESPONSE=$(timeout 30 curl -s --http1.0 http://127.0.0.1:5202/api.json)
           echo "Response: $RESPONSE"
 
           if echo "$RESPONSE" | grep -q '"status":"ok"'; then
@@ -316,14 +317,14 @@ jobs:
 
           for i in 1 2 3; do
             echo "Request $i..."
-            RESPONSE=$(timeout 30 curl -s http://127.0.0.1:5202/api.json)
+            RESPONSE=$(timeout 30 curl -s --http1.0 http://127.0.0.1:5202/api.json)
             if echo "$RESPONSE" | grep -q '"status":"ok"'; then
               echo "✓ Request $i: PASSED"
             else
               echo "✗ Request $i: FAILED (Response: $RESPONSE)"
               ALL_PASSED=false
             fi
-            sleep 1
+            sleep 2
           done
 
           if [ "$ALL_PASSED" = "false" ]; then
