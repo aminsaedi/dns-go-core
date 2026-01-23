@@ -732,12 +732,21 @@ func (c *Client) waitForPollResponse(path *ResolverPath) {
 	}
 
 	if len(data) > 0 {
-		// Write poll response data to all active streams
+		atomic.AddUint64(&c.stats.ResponsesReceived, 1)
+		atomic.AddUint64(&c.stats.BytesReceived, uint64(len(data)))
+
+		// Write poll response data to the TCP connection of all active streams
 		// (In a full QUIC implementation, the data would be tagged with stream ID)
 		streams := c.streams.GetAllStreams()
 		for _, stream := range streams {
 			if !stream.IsClosed() {
-				_, _ = stream.Write(data)
+				// Write to TCP connection (downstream to the client like curl)
+				// not to the stream's internal buffer (which is for upstream data)
+				if _, err := stream.WriteToTCP(data); err != nil {
+					if !errors.Is(err, io.ErrClosedPipe) {
+						atomic.AddUint64(&c.stats.Errors, 1)
+					}
+				}
 			}
 		}
 
