@@ -342,17 +342,25 @@ jobs:
           echo "Testing SSH-like binary traffic through tunnel..."
 
           # Start SSH server (dropbear is lightweight and easy to set up)
-          sudo apt-get install -y dropbear >/dev/null 2>&1
+          sudo apt-get install -y dropbear
 
-          # Generate host key and start dropbear on port 2222
-          sudo dropbearkey -t rsa -f /etc/dropbear/dropbear_rsa_host_key >/dev/null 2>&1
-          sudo dropbear -p 127.0.0.1:2222 -F -E > /tmp/dropbear.log 2>&1 &
+          # Create dropbear directory and generate host key
+          sudo mkdir -p /etc/dropbear
+          sudo dropbearkey -t rsa -f /etc/dropbear/dropbear_rsa_host_key
+
+          # Start dropbear on port 2222 (-F foreground, -E stderr, -s disable password)
+          # Use -R to create hostkeys if missing, -B to allow blank passwords for testing
+          sudo dropbear -p 127.0.0.1:2222 -F -E -R > /tmp/dropbear.log 2>&1 &
           echo $! > /tmp/dropbear.pid
-          sleep 2
+          sleep 3
 
           # Verify SSH server is running
           if ! nc -z 127.0.0.1 2222; then
             echo "✗ Failed to start SSH server"
+            echo "=== dropbear log ==="
+            cat /tmp/dropbear.log 2>/dev/null || echo "(no log)"
+            echo "=== process status ==="
+            ps aux | grep dropbear || true
             exit 1
           fi
           echo "✓ SSH server started on port 2222"
@@ -405,7 +413,7 @@ jobs:
         timeout-minutes: 1
         run: |
           echo "=== Process status ==="
-          ps aux | grep -E "(dns-go|socat|python)" || true
+          ps aux | grep -E "(dns-go|socat|python|dropbear)" || true
           echo ""
           echo "=== DNS tunnel server (echo) log ==="
           cat /tmp/server.log 2>/dev/null || echo "(no log file)"
@@ -418,6 +426,15 @@ jobs:
           echo ""
           echo "=== DNS tunnel client (HTTP) log ==="
           cat /tmp/http_client.log 2>/dev/null || echo "(no log file)"
+          echo ""
+          echo "=== Dropbear SSH server log ==="
+          cat /tmp/dropbear.log 2>/dev/null || echo "(no log file)"
+          echo ""
+          echo "=== DNS tunnel server (SSH) log ==="
+          cat /tmp/ssh_server.log 2>/dev/null || echo "(no log file)"
+          echo ""
+          echo "=== DNS tunnel client (SSH) log ==="
+          cat /tmp/ssh_client.log 2>/dev/null || echo "(no log file)"
           echo ""
           echo "=== Test direct servers ==="
           echo "test" | timeout 2 nc -q 1 127.0.0.1 8080 2>/dev/null || echo "Echo server not responding"
