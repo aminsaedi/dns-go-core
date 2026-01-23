@@ -157,6 +157,11 @@ jobs:
         with:
           go-version: '1.22'
 
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y socat
+
       - name: Build binaries
         run: |
           go build -o dns-go-client ./cmd/dns-go-client
