@@ -514,10 +514,12 @@ func (c *Client) sendData(stream *Stream, data []byte) {
 	}
 }
 
-// sendChunk sends a single chunk of data over DNS
+// sendChunk sends a single chunk of data over DNS and waits for response.
+// This is synchronous to avoid race conditions when multiple goroutines
+// try to receive from the same UDP socket.
 func (c *Client) sendChunk(stream *Stream, data []byte) {
 	// Encode data into DNS query
-	queryData, msgID, err := c.dnsCodec.EncodeQuery(data)
+	queryData, _, err := c.dnsCodec.EncodeQuery(data)
 	if err != nil {
 		atomic.AddUint64(&c.stats.Errors, 1)
 		return
@@ -545,17 +547,8 @@ func (c *Client) sendChunk(stream *Stream, data []byte) {
 	c.lastPollTime = time.Now()
 	c.mu.Unlock()
 
-	// Wait for response
-	c.wg.Add(1)
-	go c.waitForResponse(path, msgID, stream, start)
-}
-
-// waitForResponse waits for a DNS response
-func (c *Client) waitForResponse(path *ResolverPath, _ uint16, stream *Stream, startTime time.Time) {
-	defer c.wg.Done()
-
+	// Wait for response synchronously
 	buffer := make([]byte, protocol.EDNS0UDPSize)
-
 	n, err := path.Receive(buffer, c.config.DNSTimeout)
 	if err != nil {
 		atomic.AddUint64(&c.stats.Errors, 1)
@@ -563,30 +556,28 @@ func (c *Client) waitForResponse(path *ResolverPath, _ uint16, stream *Stream, s
 	}
 
 	// Update RTT
-	rtt := time.Since(startTime)
+	rtt := time.Since(start)
 	path.UpdateRTT(rtt)
-
-	// Update path scheduler metrics
 	c.paths.scheduler.UpdatePathMetrics(path.ID, rtt, 0)
 
 	// Decode response
-	data, rcode, err := c.dnsCodec.DecodeResponse(buffer[:n])
+	respData, rcode, err := c.dnsCodec.DecodeResponse(buffer[:n])
 	if err != nil {
 		atomic.AddUint64(&c.stats.Errors, 1)
 		return
 	}
 
-	// NXDOMAIN means server has no data (poll response)
-	if rcode == dns.RcodeNameError || len(data) == 0 {
+	// NXDOMAIN means server has no data
+	if rcode == dns.RcodeNameError || len(respData) == 0 {
 		return
 	}
 
 	atomic.AddUint64(&c.stats.ResponsesReceived, 1)
-	atomic.AddUint64(&c.stats.BytesReceived, uint64(len(data)))
+	atomic.AddUint64(&c.stats.BytesReceived, uint64(len(respData)))
 
-	// Write data to TCP stream
-	if stream != nil && len(data) > 0 {
-		if _, err := stream.WriteToTCP(data); err != nil {
+	// Write response data to TCP stream
+	if stream != nil && len(respData) > 0 {
+		if _, err := stream.WriteToTCP(respData); err != nil {
 			if !errors.Is(err, io.ErrClosedPipe) {
 				atomic.AddUint64(&c.stats.Errors, 1)
 			}
@@ -596,7 +587,7 @@ func (c *Client) waitForResponse(path *ResolverPath, _ uint16, stream *Stream, s
 	c.callbacks.Trigger(&CallbackEvent{
 		Type:     CallbackTypeStreamData,
 		StreamID: stream.ID,
-		Data:     data,
+		Data:     respData,
 		Context:  c.ctx,
 	})
 }
