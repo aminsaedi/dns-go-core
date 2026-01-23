@@ -12,7 +12,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -389,18 +388,19 @@ func TestServerRegisterCallback(t *testing.T) {
 
 	srv, _ := New(config)
 
-	started := int32(0)
+	started := make(chan struct{})
 	srv.RegisterCallback(CallbackTypeServerStarted, func(event *CallbackEvent) {
-		atomic.StoreInt32(&started, 1)
+		close(started)
 	})
 
 	srv.Start()
 	defer srv.Stop()
 
-	// Give callback time to execute
-	time.Sleep(50 * time.Millisecond)
-
-	if atomic.LoadInt32(&started) != 1 {
+	// Wait for callback with timeout
+	select {
+	case <-started:
+		// Success
+	case <-time.After(2 * time.Second):
 		t.Error("expected server started callback to be called")
 	}
 }
