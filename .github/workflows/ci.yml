@@ -334,6 +334,313 @@ jobs:
           fi
           echo "✓ All sequential HTTP requests PASSED"
 
+      - name: Test tunnel - Small file transfer with checksum verification
+        run: |
+          echo "Testing small file transfer (10KB) through tunnel..."
+
+          # Generate random test file
+          dd if=/dev/urandom of=/tmp/testfile_10k.bin bs=1024 count=10 2>/dev/null
+          ORIGINAL_SHA=$(sha256sum /tmp/testfile_10k.bin | cut -d' ' -f1)
+          echo "Original file SHA256: $ORIGINAL_SHA"
+
+          # Send file through echo tunnel and receive it back
+          # The echo server will return exactly what we send
+          (cat /tmp/testfile_10k.bin; sleep 15) | timeout 45 nc 127.0.0.1 5201 > /tmp/received_10k.bin || true
+
+          # Verify received file size
+          ORIG_SIZE=$(stat -c%s /tmp/testfile_10k.bin)
+          RECV_SIZE=$(stat -c%s /tmp/received_10k.bin 2>/dev/null || echo 0)
+          echo "Original size: $ORIG_SIZE bytes, Received size: $RECV_SIZE bytes"
+
+          if [ "$RECV_SIZE" -ge "$ORIG_SIZE" ]; then
+            # Truncate to original size (in case of extra data)
+            head -c "$ORIG_SIZE" /tmp/received_10k.bin > /tmp/received_10k_trimmed.bin
+            RECEIVED_SHA=$(sha256sum /tmp/received_10k_trimmed.bin | cut -d' ' -f1)
+            echo "Received file SHA256: $RECEIVED_SHA"
+
+            if [ "$ORIGINAL_SHA" = "$RECEIVED_SHA" ]; then
+              echo "✓ Small file transfer test PASSED - Checksum verified"
+            else
+              echo "✗ Small file transfer test FAILED - Checksum mismatch"
+              echo "Expected: $ORIGINAL_SHA"
+              echo "Got:      $RECEIVED_SHA"
+              exit 1
+            fi
+          else
+            echo "✗ Small file transfer test FAILED - Incomplete transfer"
+            echo "Expected at least $ORIG_SIZE bytes, received $RECV_SIZE bytes"
+            exit 1
+          fi
+
+      - name: Test tunnel - Medium file transfer (100KB)
+        run: |
+          echo "Testing medium file transfer (100KB) through tunnel..."
+
+          # Generate random test file
+          dd if=/dev/urandom of=/tmp/testfile_100k.bin bs=1024 count=100 2>/dev/null
+          ORIGINAL_SHA=$(sha256sum /tmp/testfile_100k.bin | cut -d' ' -f1)
+          echo "Original file SHA256: $ORIGINAL_SHA"
+
+          # Send file through echo tunnel
+          (cat /tmp/testfile_100k.bin; sleep 30) | timeout 90 nc 127.0.0.1 5201 > /tmp/received_100k.bin || true
+
+          ORIG_SIZE=$(stat -c%s /tmp/testfile_100k.bin)
+          RECV_SIZE=$(stat -c%s /tmp/received_100k.bin 2>/dev/null || echo 0)
+          echo "Original size: $ORIG_SIZE bytes, Received size: $RECV_SIZE bytes"
+
+          if [ "$RECV_SIZE" -ge "$ORIG_SIZE" ]; then
+            head -c "$ORIG_SIZE" /tmp/received_100k.bin > /tmp/received_100k_trimmed.bin
+            RECEIVED_SHA=$(sha256sum /tmp/received_100k_trimmed.bin | cut -d' ' -f1)
+            echo "Received file SHA256: $RECEIVED_SHA"
+
+            if [ "$ORIGINAL_SHA" = "$RECEIVED_SHA" ]; then
+              echo "✓ Medium file transfer test PASSED - Checksum verified"
+            else
+              echo "✗ Medium file transfer test FAILED - Checksum mismatch"
+              exit 1
+            fi
+          else
+            echo "✗ Medium file transfer test FAILED - Incomplete transfer"
+            exit 1
+          fi
+
+      - name: Test tunnel - HTTP file download (simulates real browsing/downloads)
+        run: |
+          echo "Testing HTTP file download through tunnel..."
+
+          # Create a larger test file on the HTTP server
+          dd if=/dev/urandom of=/tmp/www/download.bin bs=1024 count=50 2>/dev/null
+          ORIGINAL_SHA=$(sha256sum /tmp/www/download.bin | cut -d' ' -f1)
+          echo "Original file SHA256: $ORIGINAL_SHA"
+
+          # Download through tunnel using curl
+          curl -s --max-time 60 http://127.0.0.1:5202/download.bin -o /tmp/downloaded.bin || true
+
+          if [ -f /tmp/downloaded.bin ]; then
+            DOWNLOADED_SHA=$(sha256sum /tmp/downloaded.bin | cut -d' ' -f1)
+            echo "Downloaded file SHA256: $DOWNLOADED_SHA"
+
+            if [ "$ORIGINAL_SHA" = "$DOWNLOADED_SHA" ]; then
+              echo "✓ HTTP file download test PASSED - Checksum verified"
+            else
+              echo "✗ HTTP file download test FAILED - Checksum mismatch"
+              exit 1
+            fi
+          else
+            echo "✗ HTTP file download test FAILED - No file downloaded"
+            exit 1
+          fi
+
+      - name: Test tunnel - Bidirectional data flow (VPN-like traffic)
+        run: |
+          echo "Testing bidirectional data flow through tunnel..."
+
+          # Start a custom bidirectional test server
+          # This server receives data, processes it, and sends back different data
+          # Simulates a real server that responds to requests (like VPN traffic)
+          cat > /tmp/bidir_server.py << 'PYEOF'
+          import socket
+          import hashlib
+
+          server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          server.bind(('127.0.0.1', 8090))
+          server.listen(1)
+          server.settimeout(60)
+          print("Bidirectional test server listening on port 8090")
+
+          try:
+              conn, addr = server.accept()
+              conn.settimeout(30)
+              print(f"Connection from {addr}")
+
+              # Receive data
+              received = b''
+              while True:
+                  try:
+                      chunk = conn.recv(4096)
+                      if not chunk:
+                          break
+                      received += chunk
+                      # Check for end marker
+                      if b'END_OF_DATA' in received:
+                          received = received.split(b'END_OF_DATA')[0]
+                          break
+                  except socket.timeout:
+                      break
+
+              print(f"Received {len(received)} bytes")
+
+              # Create response: SHA256 of received data + reversed data
+              sha = hashlib.sha256(received).hexdigest().encode()
+              response = sha + b'\n' + received[::-1] + b'\nEND_RESPONSE'
+
+              conn.sendall(response)
+              print(f"Sent response: {len(response)} bytes")
+              conn.close()
+          except Exception as e:
+              print(f"Error: {e}")
+          finally:
+              server.close()
+          PYEOF
+
+          python3 /tmp/bidir_server.py &
+          echo $! > /tmp/bidir.pid
+          sleep 2
+
+          # Start DNS tunnel for bidirectional server
+          ./dns-go-server \
+            --dns-listen-port=8856 \
+            --dns-listen-addr=127.0.0.1 \
+            --target-address=127.0.0.1:8090 \
+            --domain=bidir.tunnel.local \
+            --cert=certs/server.crt \
+            --key=certs/server.key \
+            --verbose > /tmp/bidir_server.log 2>&1 &
+          echo $! > /tmp/bidir_tunnel_server.pid
+          sleep 2
+
+          ./dns-go-client \
+            --tcp-listen-port=5204 \
+            --tcp-listen-addr=127.0.0.1 \
+            --resolver=127.0.0.1:8856 \
+            --domain=bidir.tunnel.local \
+            --verbose > /tmp/bidir_client.log 2>&1 &
+          echo $! > /tmp/bidir_tunnel_client.pid
+          sleep 2
+
+          # Generate test data and send through tunnel
+          TEST_DATA="Hello_VPN_Style_Traffic_$(date +%s)"
+          EXPECTED_SHA=$(echo -n "$TEST_DATA" | sha256sum | cut -d' ' -f1)
+          echo "Test data: $TEST_DATA"
+          echo "Expected SHA256: $EXPECTED_SHA"
+
+          # Send data and receive response
+          (echo -n "${TEST_DATA}END_OF_DATA"; sleep 20) | timeout 45 nc 127.0.0.1 5204 > /tmp/bidir_response.txt || true
+
+          echo "Response received:"
+          cat /tmp/bidir_response.txt
+
+          # Verify the response contains the correct SHA and reversed data
+          RESPONSE_SHA=$(head -1 /tmp/bidir_response.txt)
+          REVERSED_DATA=$(echo "$TEST_DATA" | rev)
+
+          if echo "$RESPONSE_SHA" | grep -q "$EXPECTED_SHA"; then
+            echo "✓ SHA256 verification PASSED"
+            if grep -q "$REVERSED_DATA" /tmp/bidir_response.txt; then
+              echo "✓ Reversed data verification PASSED"
+              echo "✓ Bidirectional data flow test PASSED"
+            else
+              echo "✗ Reversed data verification FAILED"
+              echo "Expected reversed: $REVERSED_DATA"
+              exit 1
+            fi
+          else
+            echo "✗ SHA256 verification FAILED"
+            echo "Expected: $EXPECTED_SHA"
+            echo "Got: $RESPONSE_SHA"
+            exit 1
+          fi
+
+          # Cleanup
+          kill $(cat /tmp/bidir_tunnel_client.pid 2>/dev/null) 2>/dev/null || true
+          kill $(cat /tmp/bidir_tunnel_server.pid 2>/dev/null) 2>/dev/null || true
+          kill $(cat /tmp/bidir.pid 2>/dev/null) 2>/dev/null || true
+
+      - name: Test tunnel - Concurrent connections (multiple clients)
+        run: |
+          echo "Testing concurrent connections through tunnel..."
+
+          # Run 3 concurrent HTTP requests
+          for i in 1 2 3; do
+            (
+              RESP=$(curl -s --max-time 30 http://127.0.0.1:5202/api.json)
+              if echo "$RESP" | grep -q 'status.*ok'; then
+                echo "✓ Concurrent request $i: PASSED"
+              else
+                echo "✗ Concurrent request $i: FAILED"
+              fi
+            ) &
+          done
+
+          # Wait for all background jobs
+          wait
+
+          echo "✓ Concurrent connections test completed"
+
+      - name: Test tunnel - Large file transfer (500KB - VPN realistic size)
+        run: |
+          echo "Testing large file transfer (500KB) through tunnel..."
+
+          # Generate larger test file
+          dd if=/dev/urandom of=/tmp/testfile_500k.bin bs=1024 count=500 2>/dev/null
+          ORIGINAL_SHA=$(sha256sum /tmp/testfile_500k.bin | cut -d' ' -f1)
+          echo "Original file SHA256: $ORIGINAL_SHA"
+          echo "File size: $(stat -c%s /tmp/testfile_500k.bin) bytes"
+
+          # Send through tunnel with longer timeout for DNS overhead
+          START_TIME=$(date +%s)
+          (cat /tmp/testfile_500k.bin; sleep 60) | timeout 180 nc 127.0.0.1 5201 > /tmp/received_500k.bin || true
+          END_TIME=$(date +%s)
+          ELAPSED=$((END_TIME - START_TIME))
+
+          ORIG_SIZE=$(stat -c%s /tmp/testfile_500k.bin)
+          RECV_SIZE=$(stat -c%s /tmp/received_500k.bin 2>/dev/null || echo 0)
+          echo "Transfer time: ${ELAPSED}s"
+          echo "Original size: $ORIG_SIZE bytes, Received size: $RECV_SIZE bytes"
+
+          if [ "$RECV_SIZE" -ge "$ORIG_SIZE" ]; then
+            head -c "$ORIG_SIZE" /tmp/received_500k.bin > /tmp/received_500k_trimmed.bin
+            RECEIVED_SHA=$(sha256sum /tmp/received_500k_trimmed.bin | cut -d' ' -f1)
+            echo "Received file SHA256: $RECEIVED_SHA"
+
+            if [ "$ORIGINAL_SHA" = "$RECEIVED_SHA" ]; then
+              THROUGHPUT=$((ORIG_SIZE / ELAPSED / 1024))
+              echo "✓ Large file transfer test PASSED"
+              echo "  Throughput: ~${THROUGHPUT} KB/s"
+            else
+              echo "✗ Large file transfer test FAILED - Checksum mismatch"
+              exit 1
+            fi
+          else
+            echo "✗ Large file transfer test FAILED - Incomplete transfer"
+            echo "Only received $RECV_SIZE of $ORIG_SIZE bytes"
+            exit 1
+          fi
+
+      - name: Test tunnel - Binary data integrity (all byte values 0x00-0xFF)
+        run: |
+          echo "Testing binary data integrity (all 256 byte values)..."
+
+          # Create a file with all possible byte values (important for VPN binary traffic)
+          python3 -c "import sys; sys.stdout.buffer.write(bytes(range(256)) * 40)" > /tmp/allbytes.bin
+          ORIGINAL_SHA=$(sha256sum /tmp/allbytes.bin | cut -d' ' -f1)
+          echo "Test file size: $(stat -c%s /tmp/allbytes.bin) bytes"
+          echo "Original SHA256: $ORIGINAL_SHA"
+
+          # Send through tunnel
+          (cat /tmp/allbytes.bin; sleep 15) | timeout 45 nc 127.0.0.1 5201 > /tmp/allbytes_received.bin || true
+
+          ORIG_SIZE=$(stat -c%s /tmp/allbytes.bin)
+          RECV_SIZE=$(stat -c%s /tmp/allbytes_received.bin 2>/dev/null || echo 0)
+
+          if [ "$RECV_SIZE" -ge "$ORIG_SIZE" ]; then
+            head -c "$ORIG_SIZE" /tmp/allbytes_received.bin > /tmp/allbytes_trimmed.bin
+            RECEIVED_SHA=$(sha256sum /tmp/allbytes_trimmed.bin | cut -d' ' -f1)
+
+            if [ "$ORIGINAL_SHA" = "$RECEIVED_SHA" ]; then
+              echo "✓ Binary data integrity test PASSED - All byte values preserved"
+            else
+              echo "✗ Binary data integrity test FAILED - Data corrupted"
+              echo "Comparing files..."
+              cmp -l /tmp/allbytes.bin /tmp/allbytes_trimmed.bin | head -20 || true
+              exit 1
+            fi
+          else
+            echo "✗ Binary data integrity test FAILED - Incomplete transfer"
+            exit 1
+          fi
+
       - name: Test tunnel - SSH traffic simulation
         run: |
           echo "Testing SSH-like binary traffic through tunnel..."
@@ -439,6 +746,15 @@ jobs:
           echo "=== DNS tunnel client (SSH) log ==="
           cat /tmp/ssh_client.log 2>/dev/null || echo "(no log file)"
           echo ""
+          echo "=== DNS tunnel server (bidirectional) log ==="
+          cat /tmp/bidir_server.log 2>/dev/null || echo "(no log file)"
+          echo ""
+          echo "=== DNS tunnel client (bidirectional) log ==="
+          cat /tmp/bidir_client.log 2>/dev/null || echo "(no log file)"
+          echo ""
+          echo "=== File transfer test files ==="
+          ls -la /tmp/testfile_*.bin /tmp/received_*.bin 2>/dev/null || echo "(no test files)"
+          echo ""
           echo "=== Test direct servers ==="
           echo "test" | timeout 2 nc -q 1 127.0.0.1 8080 2>/dev/null || echo "Echo server not responding"
           timeout 2 curl -s http://127.0.0.1:8081/api.json || echo "HTTP server not responding"
@@ -448,10 +764,10 @@ jobs:
           timeout 2 curl -s http://127.0.0.1:5202/api.json || echo "HTTP tunnel not responding"
           echo ""
           echo "=== Network ports (TCP) ==="
-          ss -tlnp | grep -E "(8080|8081|5201|5202)" || true
+          ss -tlnp | grep -E "(8080|8081|8090|5201|5202|5204)" || true
           echo ""
           echo "=== Network ports (UDP) ==="
-          ss -ulnp | grep -E "(8853|8854)" || true
+          ss -ulnp | grep -E "(8853|8854|8856)" || true
 
       - name: Cleanup
         if: always()
@@ -462,6 +778,14 @@ jobs:
           kill $(cat /tmp/http_server.pid 2>/dev/null) 2>/dev/null || true
           kill $(cat /tmp/echo.pid 2>/dev/null) 2>/dev/null || true
           kill $(cat /tmp/http.pid 2>/dev/null) 2>/dev/null || true
+          kill $(cat /tmp/bidir.pid 2>/dev/null) 2>/dev/null || true
+          kill $(cat /tmp/bidir_tunnel_server.pid 2>/dev/null) 2>/dev/null || true
+          kill $(cat /tmp/bidir_tunnel_client.pid 2>/dev/null) 2>/dev/null || true
+          kill $(cat /tmp/ssh_client.pid 2>/dev/null) 2>/dev/null || true
+          kill $(cat /tmp/ssh_server.pid 2>/dev/null) 2>/dev/null || true
+          sudo kill $(cat /tmp/dropbear.pid 2>/dev/null) 2>/dev/null || true
+          # Clean up test files
+          rm -f /tmp/testfile_*.bin /tmp/received_*.bin /tmp/allbytes*.bin 2>/dev/null || true
 
   # Summary job that requires all tests to pass
   ci-success:
