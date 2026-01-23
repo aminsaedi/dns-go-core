@@ -494,8 +494,28 @@ func (c *Client) handlePollEvent(event *PollEvent) {
 	}
 }
 
-// sendData sends data over DNS
+// sendData sends data over DNS, chunking if necessary
 func (c *Client) sendData(stream *Stream, data []byte) {
+	// Get max payload size that can fit in a single DNS query
+	maxPayload := c.dnsCodec.MaxPayloadSize()
+	if maxPayload <= 0 {
+		maxPayload = 100 // Fallback to safe default
+	}
+
+	// Send data in chunks
+	for offset := 0; offset < len(data); offset += maxPayload {
+		end := offset + maxPayload
+		if end > len(data) {
+			end = len(data)
+		}
+		chunk := data[offset:end]
+
+		c.sendChunk(stream, chunk)
+	}
+}
+
+// sendChunk sends a single chunk of data over DNS
+func (c *Client) sendChunk(stream *Stream, data []byte) {
 	// Encode data into DNS query
 	queryData, msgID, err := c.dnsCodec.EncodeQuery(data)
 	if err != nil {
