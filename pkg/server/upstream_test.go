@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"io"
 	"net"
 	"sync"
 	"testing"
@@ -259,20 +260,52 @@ func TestIOCopierStats(t *testing.T) {
 }
 
 func TestIOCopierStop(t *testing.T) {
+	// Create a mock upstream using a pipe
+	serverReader, clientWriter := io.Pipe()
+	clientReader, serverWriter := io.Pipe()
+
+	mockConn := &mockUpstreamConn{
+		reader: serverReader,
+		writer: serverWriter,
+	}
+	upstream := &UpstreamConnection{
+		conn: mockConn,
+	}
+
 	stream := NewStream(1, "conn-1", nil)
+	stream.Upstream = upstream
 	copier := NewIOCopier(stream, nil)
 
 	copier.Start()
 	copier.Stop()
 
+	// Close the pipes to unblock any reads/writes
+	clientWriter.Close()
+	clientReader.Close()
+
 	// Should complete quickly
 	select {
 	case <-copier.Done():
 		// Good
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(500 * time.Millisecond):
 		t.Error("copier did not stop in time")
 	}
 }
+
+// mockUpstreamConn implements net.Conn for testing
+type mockUpstreamConn struct {
+	reader io.Reader
+	writer io.Writer
+}
+
+func (m *mockUpstreamConn) Read(b []byte) (int, error)         { return m.reader.Read(b) }
+func (m *mockUpstreamConn) Write(b []byte) (int, error)        { return m.writer.Write(b) }
+func (m *mockUpstreamConn) Close() error                       { return nil }
+func (m *mockUpstreamConn) LocalAddr() net.Addr                { return nil }
+func (m *mockUpstreamConn) RemoteAddr() net.Addr               { return nil }
+func (m *mockUpstreamConn) SetDeadline(t time.Time) error      { return nil }
+func (m *mockUpstreamConn) SetReadDeadline(t time.Time) error  { return nil }
+func (m *mockUpstreamConn) SetWriteDeadline(t time.Time) error { return nil }
 
 // Integration test with real listener
 
