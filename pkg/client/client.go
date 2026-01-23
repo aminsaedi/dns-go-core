@@ -517,6 +517,8 @@ func (c *Client) sendData(stream *Stream, data []byte) {
 // sendChunk sends a single chunk of data over DNS and waits for response.
 // This is synchronous to avoid race conditions when multiple goroutines
 // try to receive from the same UDP socket.
+// After receiving a response with data, it polls aggressively to retrieve
+// any additional queued data from the server.
 func (c *Client) sendChunk(stream *Stream, data []byte) {
 	// Encode data into DNS query
 	queryData, _, err := c.dnsCodec.EncodeQuery(data)
@@ -590,6 +592,65 @@ func (c *Client) sendChunk(stream *Stream, data []byte) {
 		Data:     respData,
 		Context:  c.ctx,
 	})
+
+	// After receiving data, poll aggressively to get any additional queued data
+	// This is important for HTTP responses where the request is small but
+	// the response is large - the server queues the response data and we need
+	// to poll to retrieve it all.
+	c.drainServerQueue(stream, path)
+}
+
+// drainServerQueue polls the server until there's no more queued data.
+// This ensures large responses (like HTTP downloads) are retrieved promptly
+// rather than waiting for periodic polling.
+func (c *Client) drainServerQueue(stream *Stream, path *ResolverPath) {
+	buffer := make([]byte, protocol.EDNS0UDPSize)
+
+	for {
+		// Check if stream or client is closing
+		if stream.IsClosed() || c.State() != ClientStateConnected {
+			return
+		}
+
+		// Encode empty poll query
+		queryData, _, err := c.dnsCodec.EncodeQuery([]byte{})
+		if err != nil {
+			return
+		}
+
+		// Send poll
+		if err := path.Send(queryData); err != nil {
+			return
+		}
+
+		// Wait for response
+		n, err := path.Receive(buffer, c.config.DNSTimeout)
+		if err != nil {
+			return
+		}
+
+		// Decode response
+		respData, rcode, err := c.dnsCodec.DecodeResponse(buffer[:n])
+		if err != nil {
+			return
+		}
+
+		// NXDOMAIN or empty response means no more queued data
+		if rcode == dns.RcodeNameError || len(respData) == 0 {
+			return
+		}
+
+		atomic.AddUint64(&c.stats.ResponsesReceived, 1)
+		atomic.AddUint64(&c.stats.BytesReceived, uint64(len(respData)))
+
+		// Write data to TCP stream
+		if _, err := stream.WriteToTCP(respData); err != nil {
+			if !errors.Is(err, io.ErrClosedPipe) {
+				atomic.AddUint64(&c.stats.Errors, 1)
+			}
+			return
+		}
+	}
 }
 
 // sendPollIfNeeded sends a poll message if we haven't sent anything recently
