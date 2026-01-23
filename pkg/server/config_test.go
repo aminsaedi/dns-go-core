@@ -147,14 +147,14 @@ func TestConfigValidate(t *testing.T) {
 
 func TestConfigClone(t *testing.T) {
 	original := &Config{
-		DNSListenPort: 5353,
-		DNSListenAddr: "192.168.1.1",
-		TargetAddress: "10.0.0.1:8080",
-		Domain:        "test.example.com",
-		CertFile:      "/path/to/cert",
-		KeyFile:       "/path/to/key",
+		DNSListenPort:  5353,
+		DNSListenAddr:  "192.168.1.1",
+		TargetAddress:  "10.0.0.1:8080",
+		Domain:         "test.example.com",
+		CertFile:       "/path/to/cert",
+		KeyFile:        "/path/to/key",
 		MaxConnections: 500,
-		IdleTimeout:   60 * time.Second,
+		IdleTimeout:    60 * time.Second,
 	}
 
 	clone := original.Clone()

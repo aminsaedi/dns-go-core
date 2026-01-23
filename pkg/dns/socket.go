@@ -14,13 +14,13 @@ import (
 
 // Common socket errors
 var (
-	ErrSocketClosed      = errors.New("socket closed")
-	ErrWriteTimeout      = errors.New("write timeout")
-	ErrReadTimeout       = errors.New("read timeout")
-	ErrBufferTooSmall    = errors.New("buffer too small")
-	ErrInvalidAddress    = errors.New("invalid address")
-	ErrSocketNotReady    = errors.New("socket not ready")
-	ErrResolverNotFound  = errors.New("resolver not found")
+	ErrSocketClosed     = errors.New("socket closed")
+	ErrWriteTimeout     = errors.New("write timeout")
+	ErrReadTimeout      = errors.New("read timeout")
+	ErrBufferTooSmall   = errors.New("buffer too small")
+	ErrInvalidAddress   = errors.New("invalid address")
+	ErrSocketNotReady   = errors.New("socket not ready")
+	ErrResolverNotFound = errors.New("resolver not found")
 )
 
 // DummyAddr is the dummy source address used for QUIC path management.
@@ -200,7 +200,7 @@ func (l *UDPListener) ReadPacket() (*Packet, error) {
 
 	// Set read deadline if configured
 	if l.config.ReadTimeout > 0 {
-		l.conn.SetReadDeadline(time.Now().Add(l.config.ReadTimeout))
+		_ = l.conn.SetReadDeadline(time.Now().Add(l.config.ReadTimeout))
 	}
 
 	n, remoteAddr, err := l.conn.ReadFromUDP(buf)
@@ -232,7 +232,7 @@ func (l *UDPListener) WritePacket(data []byte, addr *net.UDPAddr) error {
 
 	// Set write deadline if configured
 	if l.config.WriteTimeout > 0 {
-		l.conn.SetWriteDeadline(time.Now().Add(l.config.WriteTimeout))
+		_ = l.conn.SetWriteDeadline(time.Now().Add(l.config.WriteTimeout))
 	}
 
 	n, err := l.conn.WriteToUDP(data, addr)
@@ -294,12 +294,12 @@ type UDPClient struct {
 	closedCh chan struct{}
 
 	// Stats
-	queriesSent        atomic.Uint64
-	responsesReceived  atomic.Uint64
-	bytesSent          atomic.Uint64
-	bytesReceived      atomic.Uint64
-	sendErrors         atomic.Uint64
-	receiveErrors      atomic.Uint64
+	queriesSent       atomic.Uint64
+	responsesReceived atomic.Uint64
+	bytesSent         atomic.Uint64
+	bytesReceived     atomic.Uint64
+	sendErrors        atomic.Uint64
+	receiveErrors     atomic.Uint64
 }
 
 // ResolverConnection represents a connection to a single DNS resolver
@@ -357,8 +357,8 @@ func (c *UDPClient) AddResolver(address string) (int, error) {
 	}
 
 	// Set socket buffer sizes
-	conn.SetReadBuffer(c.config.ReadBufferSize * 10)
-	conn.SetWriteBuffer(c.config.WriteBufferSize * 10)
+	_ = conn.SetReadBuffer(c.config.ReadBufferSize * 10)
+	_ = conn.SetWriteBuffer(c.config.WriteBufferSize * 10)
 
 	pathID := len(c.resolvers)
 	resolver := &ResolverConnection{
@@ -410,7 +410,7 @@ func (c *UDPClient) SendQuery(data []byte, pathID int) error {
 
 	// Set write deadline if configured
 	if c.config.WriteTimeout > 0 {
-		resolver.conn.SetWriteDeadline(time.Now().Add(c.config.WriteTimeout))
+		_ = resolver.conn.SetWriteDeadline(time.Now().Add(c.config.WriteTimeout))
 	}
 
 	n, err := resolver.conn.Write(data)
@@ -459,7 +459,7 @@ func (c *UDPClient) SendQueryToAll(data []byte) error {
 // sendQueryLocked sends a query to a resolver (caller must hold lock)
 func (c *UDPClient) sendQueryLocked(resolver *ResolverConnection, data []byte) error {
 	if c.config.WriteTimeout > 0 {
-		resolver.conn.SetWriteDeadline(time.Now().Add(c.config.WriteTimeout))
+		_ = resolver.conn.SetWriteDeadline(time.Now().Add(c.config.WriteTimeout))
 	}
 
 	n, err := resolver.conn.Write(data)
@@ -498,7 +498,7 @@ func (c *UDPClient) ReceiveResponse(pathID int) (*Packet, error) {
 
 	// Set read deadline if configured
 	if c.config.ReadTimeout > 0 {
-		resolver.conn.SetReadDeadline(time.Now().Add(c.config.ReadTimeout))
+		_ = resolver.conn.SetReadDeadline(time.Now().Add(c.config.ReadTimeout))
 	}
 
 	n, err := resolver.conn.Read(buf)

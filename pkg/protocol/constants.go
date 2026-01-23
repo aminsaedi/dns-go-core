@@ -41,9 +41,9 @@ const (
 
 // Error codes
 const (
-	NoError           = 0
-	InternalError     = 0x101
-	FileCancelError   = 0x105
+	NoError         = 0
+	InternalError   = 0x101
+	FileCancelError = 0x105
 )
 
 // DNS-related constants

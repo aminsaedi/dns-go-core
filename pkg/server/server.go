@@ -152,9 +152,6 @@ type Connection struct {
 
 	// state tracks the connection state
 	state int32
-
-	// mu protects the connection
-	mu sync.RWMutex
 }
 
 // ConnectionState represents the state of a connection
@@ -821,6 +818,6 @@ func generateConnectionID(addr *net.UDPAddr) string {
 // generateRandomConnectionID generates a random connection ID
 func generateRandomConnectionID() string {
 	b := make([]byte, 8)
-	rand.Read(b)
+	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }

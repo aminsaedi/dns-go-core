@@ -21,13 +21,13 @@ import (
 
 // TestConfig holds common test configuration
 type TestConfig struct {
-	Domain          string
-	ClientPort      int
-	ServerPort      int
-	TargetPort      int
-	Timeout         time.Duration
-	CertDir         string
-	EnableLogging   bool
+	Domain        string
+	ClientPort    int
+	ServerPort    int
+	TargetPort    int
+	Timeout       time.Duration
+	CertDir       string
+	EnableLogging bool
 }
 
 // DefaultTestConfig returns a default test configuration
@@ -134,7 +134,7 @@ func WaitForUDPPort(addr string, timeout time.Duration) error {
 // RandomBytes returns n random bytes
 func RandomBytes(n int) []byte {
 	b := make([]byte, n)
-	rand.Read(b)
+	_, _ = rand.Read(b)
 	return b
 }
 
@@ -142,7 +142,7 @@ func RandomBytes(n int) []byte {
 func RandomString(n int) string {
 	const letters = "abcdefghijklmnopqrstuvwxyz0123456789"
 	b := make([]byte, n)
-	rand.Read(b)
+	_, _ = rand.Read(b)
 	for i := range b {
 		b[i] = letters[int(b[i])%len(letters)]
 	}

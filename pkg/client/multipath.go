@@ -269,9 +269,6 @@ type PathManager struct {
 	// scheduler is the path selection scheduler
 	scheduler PathScheduler
 
-	// udpClient is the shared UDP client for all paths
-	udpClient *dns.UDPClient
-
 	// maxPaths is the maximum number of paths
 	maxPaths int
 

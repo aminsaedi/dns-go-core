@@ -311,7 +311,7 @@ func (c *Client) Stop() error {
 
 	// Stop components
 	if c.tcpAcceptor != nil {
-		c.tcpAcceptor.Stop()
+		_ = c.tcpAcceptor.Stop()
 	}
 	if c.poller != nil {
 		c.poller.Stop()
@@ -472,7 +472,7 @@ func (c *Client) sendFinalPoll(stream *Stream) {
 
 	// Write final response data to the stream's TCP connection
 	// The write side should still be open even if read side got EOF
-	stream.WriteToTCP(data)
+	_, _ = stream.WriteToTCP(data)
 }
 
 // handlePollEvent handles events from the poller
@@ -531,7 +531,7 @@ func (c *Client) sendData(stream *Stream, data []byte) {
 }
 
 // waitForResponse waits for a DNS response
-func (c *Client) waitForResponse(path *ResolverPath, msgID uint16, stream *Stream, startTime time.Time) {
+func (c *Client) waitForResponse(path *ResolverPath, _ uint16, stream *Stream, startTime time.Time) {
 	defer c.wg.Done()
 
 	buffer := make([]byte, protocol.EDNS0UDPSize)
@@ -644,7 +644,7 @@ func (c *Client) waitForPollResponse(path *ResolverPath) {
 		streams := c.streams.GetAllStreams()
 		for _, stream := range streams {
 			if !stream.IsClosed() {
-				stream.Write(data)
+				_, _ = stream.Write(data)
 			}
 		}
 

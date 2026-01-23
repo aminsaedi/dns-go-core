@@ -144,7 +144,7 @@ func (l *ServerLoop) receiveLoop() {
 		}
 
 		// Set read deadline
-		l.listener.SetReadDeadline(time.Now().Add(l.config.BaseConfig.ReceiveTimeout))
+		_ = l.listener.SetReadDeadline(time.Now().Add(l.config.BaseConfig.ReceiveTimeout))
 
 		n, peerAddr, err := l.listener.ReadFromUDP(buffer)
 		if err != nil {
@@ -283,8 +283,8 @@ type ServerLoopStats struct {
 	LoopStats
 
 	// Query stats
-	QueriesReceived   uint64
-	ResponsesSent     uint64
+	QueriesReceived    uint64
+	ResponsesSent      uint64
 	ErrorResponsesSent uint64
 }
 
@@ -293,9 +293,9 @@ func (l *ServerLoop) Stats() ServerLoopStats {
 	baseStats := l.BaseLoop.Stats()
 
 	return ServerLoopStats{
-		LoopStats:         baseStats,
-		QueriesReceived:   baseStats.PacketsReceived,
-		ResponsesSent:     baseStats.PacketsSent,
+		LoopStats:       baseStats,
+		QueriesReceived: baseStats.PacketsReceived,
+		ResponsesSent:   baseStats.PacketsSent,
 	}
 }
 

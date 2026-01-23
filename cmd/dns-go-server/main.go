@@ -296,7 +296,7 @@ func main() {
 	// Stop server
 	done := make(chan struct{})
 	go func() {
-		srv.Stop()
+		_ = srv.Stop()
 		close(done)
 	}()
 

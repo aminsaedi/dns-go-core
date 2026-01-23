@@ -339,28 +339,28 @@ func TestCalculateEncodedLength(t *testing.T) {
 
 func TestMaxDataLengthForDNSName(t *testing.T) {
 	tests := []struct {
-		name             string
-		maxDNSLen        int
-		domainSuffixLen  int
-		expectedMin      int // Minimum expected value (approximate)
+		name            string
+		maxDNSLen       int
+		domainSuffixLen int
+		expectedMin     int // Minimum expected value (approximate)
 	}{
 		{
-			name:             "standard DNS name",
-			maxDNSLen:        255,
-			domainSuffixLen:  15, // e.g., "tunnel.test.com"
-			expectedMin:      100, // Should be able to encode at least 100 bytes
+			name:            "standard DNS name",
+			maxDNSLen:       255,
+			domainSuffixLen: 15,  // e.g., "tunnel.test.com"
+			expectedMin:     100, // Should be able to encode at least 100 bytes
 		},
 		{
-			name:             "short domain",
-			maxDNSLen:        255,
-			domainSuffixLen:  8, // e.g., "test.com"
-			expectedMin:      120,
+			name:            "short domain",
+			maxDNSLen:       255,
+			domainSuffixLen: 8, // e.g., "test.com"
+			expectedMin:     120,
 		},
 		{
-			name:             "no domain suffix",
-			maxDNSLen:        255,
-			domainSuffixLen:  0,
-			expectedMin:      130,
+			name:            "no domain suffix",
+			maxDNSLen:       255,
+			domainSuffixLen: 0,
+			expectedMin:     130,
 		},
 	}
 

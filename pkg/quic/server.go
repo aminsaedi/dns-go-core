@@ -93,9 +93,6 @@ type ServerConnection struct {
 	ID           string
 	ConnectionID []byte
 
-	// The underlying QUIC connection
-	conn Connection
-
 	// Connection context
 	ctx *ConnectionContext
 
@@ -147,13 +144,6 @@ type ServerStream struct {
 	ID       int64
 	StreamID int64
 
-	// The underlying QUIC stream
-	stream Stream
-
-	// Associated upstream pipe
-	upstreamReader *PipeReader
-	upstreamWriter *PipeWriter
-
 	// Parent connection
 	conn *ServerConnection
 
@@ -161,7 +151,6 @@ type ServerStream struct {
 	active bool
 
 	// Statistics
-	bytesRead    uint64
 	bytesWritten uint64
 }
 
@@ -313,10 +302,8 @@ func (s *Server) processSlots() {
 // processSlot processes a single DNS slot.
 func (s *Server) processSlot(slot *protocol.Slot) {
 	// Find or create connection based on connection ID
-	connID := string(slot.ConnectionID)
-
 	s.connMu.RLock()
-	conn, exists := s.connections[connID]
+	conn, exists := s.connections[string(slot.ConnectionID)]
 	s.connMu.RUnlock()
 
 	if !exists {

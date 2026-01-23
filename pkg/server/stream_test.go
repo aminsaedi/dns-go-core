@@ -325,7 +325,7 @@ func TestStreamManagerGetStream(t *testing.T) {
 	// Get existing stream
 	found := manager.GetStream(stream.ID)
 	if found == nil {
-		t.Error("expected to find stream")
+		t.Fatal("expected to find stream")
 	}
 	if found.ID != stream.ID {
 		t.Errorf("stream ID mismatch")

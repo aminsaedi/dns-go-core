@@ -109,16 +109,13 @@ type BBRCongestionController struct {
 	maxDatagramSize uint64
 
 	// State
-	mode                bbrMode
-	congestionWindow    uint64
-	pacingGain          float64
-	cwndGain            float64
-	minRTT              time.Duration
-	minRTTTimestamp     time.Time
-	roundCount          uint64
-	roundStart          bool
-	lastSentPacket      uint64
-	currentRoundTripEnd uint64
+	mode             bbrMode
+	congestionWindow uint64
+	pacingGain       float64
+	cwndGain         float64
+	minRTT           time.Duration
+	roundCount       uint64
+	lastSentPacket   uint64
 
 	// Bandwidth estimation
 	maxBandwidth      uint64 // bytes per second
@@ -310,8 +307,6 @@ type DCUBICCongestionController struct {
 	epochStart           time.Time // Start of current congestion epoch
 	originPoint          uint64    // Origin of the CUBIC function
 	k                    float64   // Time to grow to wMax
-	ackCnt               uint64    // Count of ACKs since last cwnd increase
-	tcpFriendlyWindow    uint64    // TCP-friendly window size
 	lastMaxCongestionWin uint64
 
 	// Recovery state

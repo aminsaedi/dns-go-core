@@ -237,9 +237,9 @@ type LoopStats struct {
 
 // PacketQueue is a bounded queue for packets
 type PacketQueue struct {
-	items chan *Packet
-	pool  *PacketPool
-	mu    sync.RWMutex
+	items  chan *Packet
+	pool   *PacketPool
+	mu     sync.RWMutex
 	closed bool
 }
 

@@ -231,10 +231,10 @@ func TestDotifyInPlace(t *testing.T) {
 			wantErr:  false,
 		},
 		{
-			name:     "buffer too small",
-			bufSize:  10,
-			length:   100,
-			wantErr:  true,
+			name:    "buffer too small",
+			bufSize: 10,
+			length:  100,
+			wantErr: true,
 		},
 	}
 

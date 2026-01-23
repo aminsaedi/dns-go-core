@@ -156,7 +156,7 @@ func (c *Client) Connect(ctx context.Context, resolverAddr net.Addr) error {
 	c.connCancel = cancel
 
 	// Add initial path
-	pathID := c.addPath(nil, resolverAddr)
+	c.addPath(nil, resolverAddr)
 
 	// The actual QUIC connection will be established through the DNS transport
 	// For now, we set up the state and wait for the transport layer to complete
@@ -175,9 +175,6 @@ func (c *Client) Connect(ctx context.Context, resolverAddr net.Addr) error {
 
 	// Start the packet processing goroutine
 	go c.processPackets(connCtx)
-
-	// Notify path added
-	_ = pathID // Path is tracked internally
 
 	return nil
 }
@@ -205,7 +202,7 @@ func (c *Client) ConnectWithMultiplePaths(ctx context.Context, resolverAddrs []n
 }
 
 // addPath adds a new path to the connection.
-func (c *Client) addPath(localAddr, remoteAddr net.Addr) int {
+func (c *Client) addPath(localAddr, remoteAddr net.Addr) {
 	pathID := int(atomic.AddInt32(&c.nextPathID, 1))
 
 	c.pathsMu.Lock()
@@ -218,8 +215,6 @@ func (c *Client) addPath(localAddr, remoteAddr net.Addr) int {
 		Active:     true,
 		AddedAt:    time.Now(),
 	}
-
-	return pathID
 }
 
 // RemovePath removes a path from the connection.

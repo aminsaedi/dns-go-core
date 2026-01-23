@@ -207,11 +207,8 @@ func (s *Stream) IsClosed() bool {
 func (s *Stream) StartDraining() bool {
 	// Try to transition from Active to Draining
 	if !s.CompareAndSwapState(StreamStateActive, StreamStateDraining) {
-		// If not active, check if already draining
-		if s.State() == StreamStateDraining {
-			return true // Already draining
-		}
-		return false // Already closed
+		// If not active, check if already draining (otherwise already closed)
+		return s.State() == StreamStateDraining
 	}
 
 	s.mu.Lock()

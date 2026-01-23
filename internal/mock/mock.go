@@ -97,7 +97,7 @@ func (s *DNSServer) serve() {
 				s.mu.RUnlock()
 			}
 
-			if response != nil && len(response) > 0 {
+			if len(response) > 0 {
 				s.conn.WriteToUDP(response, addr)
 			}
 		}(query, clientAddr)
@@ -367,15 +367,15 @@ func (m *PathSchedulerMock) UpdatePathMetrics(pathID int, rtt time.Duration, cwn
 
 // ConnectionMock is a mock network connection
 type ConnectionMock struct {
-	readData    []byte
-	readOffset  int
-	writeData   []byte
-	closed      bool
-	readErr     error
-	writeErr    error
-	localAddr   net.Addr
-	remoteAddr  net.Addr
-	mu          sync.Mutex
+	readData   []byte
+	readOffset int
+	writeData  []byte
+	closed     bool
+	readErr    error
+	writeErr   error
+	localAddr  net.Addr
+	remoteAddr net.Addr
+	mu         sync.Mutex
 }
 
 // NewConnectionMock creates a new mock connection

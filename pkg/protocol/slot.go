@@ -47,7 +47,7 @@ func NewSlotPool() *SlotPool {
 		pool: sync.Pool{
 			New: func() interface{} {
 				return &Slot{
-					DNSQuery:     make([]byte, 0, 512),    // Pre-allocate reasonable size
+					DNSQuery:     make([]byte, 0, 512), // Pre-allocate reasonable size
 					DNSResponse:  make([]byte, 0, 512),
 					ConnectionID: make([]byte, 0, 20),
 				}

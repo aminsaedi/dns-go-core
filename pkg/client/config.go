@@ -15,16 +15,16 @@ import (
 
 // Common errors for client configuration
 var (
-	ErrNoResolvers         = errors.New("at least one resolver address is required")
-	ErrInvalidListenPort   = errors.New("listen port must be between 1 and 65535")
-	ErrInvalidDomain       = errors.New("domain must not be empty")
+	ErrNoResolvers          = errors.New("at least one resolver address is required")
+	ErrInvalidListenPort    = errors.New("listen port must be between 1 and 65535")
+	ErrInvalidDomain        = errors.New("domain must not be empty")
 	ErrMixedAddressFamilies = errors.New("cannot mix IPv4 and IPv6 resolver addresses")
-	ErrInvalidResolverAddr = errors.New("invalid resolver address")
-	ErrClientClosed        = errors.New("client is closed")
-	ErrClientNotRunning    = errors.New("client is not running")
-	ErrConnectionFailed    = errors.New("connection failed")
+	ErrInvalidResolverAddr  = errors.New("invalid resolver address")
+	ErrClientClosed         = errors.New("client is closed")
+	ErrClientNotRunning     = errors.New("client is not running")
+	ErrConnectionFailed     = errors.New("connection failed")
 	ErrStreamCreationFailed = errors.New("stream creation failed")
-	ErrNoActiveConnection  = errors.New("no active connection")
+	ErrNoActiveConnection   = errors.New("no active connection")
 )
 
 // CongestionControlAlgorithm re-exports the QUIC congestion control type.

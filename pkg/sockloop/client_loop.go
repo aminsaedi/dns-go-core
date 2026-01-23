@@ -367,7 +367,7 @@ func (l *ClientLoop) receiveLoop(resolver *ResolverInfo) {
 
 		// Set read deadline
 		if resolver.Conn != nil {
-			resolver.Conn.SetReadDeadline(time.Now().Add(l.config.BaseConfig.ReceiveTimeout))
+			_ = resolver.Conn.SetReadDeadline(time.Now().Add(l.config.BaseConfig.ReceiveTimeout))
 		}
 
 		n, err := resolver.Conn.Read(buffer)

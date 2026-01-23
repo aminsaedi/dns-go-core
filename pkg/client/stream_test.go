@@ -9,16 +9,16 @@ import (
 
 // mockConn is a mock net.Conn for testing
 type mockConn struct {
-	readData    []byte
-	readErr     error
-	readDelay   time.Duration
-	writeData   []byte
-	writeErr    error
-	writeDelay  time.Duration
-	closed      bool
-	localAddr   net.Addr
-	remoteAddr  net.Addr
-	mu          sync.Mutex
+	readData   []byte
+	readErr    error
+	readDelay  time.Duration
+	writeData  []byte
+	writeErr   error
+	writeDelay time.Duration
+	closed     bool
+	localAddr  net.Addr
+	remoteAddr net.Addr
+	mu         sync.Mutex
 }
 
 func newMockConn() *mockConn {
@@ -62,10 +62,10 @@ func (c *mockConn) Close() error {
 	return nil
 }
 
-func (c *mockConn) LocalAddr() net.Addr  { return c.localAddr }
-func (c *mockConn) RemoteAddr() net.Addr { return c.remoteAddr }
-func (c *mockConn) SetDeadline(t time.Time) error { return nil }
-func (c *mockConn) SetReadDeadline(t time.Time) error { return nil }
+func (c *mockConn) LocalAddr() net.Addr                { return c.localAddr }
+func (c *mockConn) RemoteAddr() net.Addr               { return c.remoteAddr }
+func (c *mockConn) SetDeadline(t time.Time) error      { return nil }
+func (c *mockConn) SetReadDeadline(t time.Time) error  { return nil }
 func (c *mockConn) SetWriteDeadline(t time.Time) error { return nil }
 
 func TestStreamStateString(t *testing.T) {

@@ -312,7 +312,7 @@ func main() {
 	// Stop client
 	done := make(chan struct{})
 	go func() {
-		cli.Stop()
+		_ = cli.Stop()
 		close(done)
 	}()
 
