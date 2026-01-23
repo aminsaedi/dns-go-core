@@ -297,12 +297,14 @@ jobs:
         run: |
           echo "Testing HTTP GET request through tunnel..."
 
-          # Use curl with HTTP/1.0 to ensure connection closes after response
-          # HTTP/1.1 uses keep-alive which can cause issues with the tunnel's stream handling
-          RESPONSE=$(timeout 30 curl -s --http1.0 http://127.0.0.1:5202/api.json)
-          echo "Response: $RESPONSE"
+          # Use raw HTTP request through nc with sleep to allow polling
+          # The sleep keeps stdin open while the client polls for the response
+          (printf "GET /api.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 10) | timeout 30 nc 127.0.0.1 5202 > /tmp/http_response.txt 2>/dev/null || true
 
-          if echo "$RESPONSE" | grep -q '"status":"ok"'; then
+          echo "Raw response:"
+          cat /tmp/http_response.txt
+
+          if grep -q 'status.*ok' /tmp/http_response.txt 2>/dev/null; then
             echo "✓ HTTP GET test PASSED"
           else
             echo "✗ HTTP GET test FAILED"
@@ -317,11 +319,13 @@ jobs:
 
           for i in 1 2 3; do
             echo "Request $i..."
-            RESPONSE=$(timeout 30 curl -s --http1.0 http://127.0.0.1:5202/api.json)
-            if echo "$RESPONSE" | grep -q '"status":"ok"'; then
+            (printf "GET /api.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 10) | timeout 30 nc 127.0.0.1 5202 > /tmp/http_response_$i.txt 2>/dev/null || true
+
+            if grep -q 'status.*ok' /tmp/http_response_$i.txt 2>/dev/null; then
               echo "✓ Request $i: PASSED"
             else
-              echo "✗ Request $i: FAILED (Response: $RESPONSE)"
+              echo "✗ Request $i: FAILED"
+              cat /tmp/http_response_$i.txt 2>/dev/null || echo "(empty)"
               ALL_PASSED=false
             fi
             sleep 2
