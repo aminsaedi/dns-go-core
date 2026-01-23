@@ -276,8 +276,9 @@ jobs:
           TEST_PASSED=true
 
           # Send data through tunnel and verify echo
-          # Use -q 5 to wait 5 seconds for response (DNS tunnel has latency)
-          echo "Hello through DNS tunnel!" | timeout 30 nc -q 5 127.0.0.1 5201 > /tmp/response.txt || true
+          # Use a subshell to send data and wait for response
+          # The sleep keeps stdin open while waiting for the response through DNS tunnel
+          (echo "Hello through DNS tunnel!"; sleep 10) | timeout 30 nc 127.0.0.1 5201 > /tmp/response.txt || true
 
           if grep -q "Hello through DNS tunnel!" /tmp/response.txt 2>/dev/null; then
             echo "✓ Basic tunnel test PASSED"
@@ -353,7 +354,7 @@ jobs:
           FAILURES=0
 
           for i in 1 2 3 4 5; do
-            response=$(echo "Message $i" | timeout 15 nc -q 5 127.0.0.1 5201 2>/dev/null || true)
+            response=$( (echo "Message $i"; sleep 5) | timeout 15 nc 127.0.0.1 5201 2>/dev/null || true)
             if echo "$response" | grep -q "Message $i"; then
               echo "✓ Message $i echoed correctly"
             else
@@ -375,7 +376,7 @@ jobs:
           dd if=/dev/urandom bs=1024 count=10 2>/dev/null | base64 > /tmp/large_payload.txt
 
           # Send through tunnel
-          timeout 60 nc -q 10 127.0.0.1 5201 < /tmp/large_payload.txt > /tmp/large_response.txt || true
+          (cat /tmp/large_payload.txt; sleep 15) | timeout 60 nc 127.0.0.1 5201 > /tmp/large_response.txt || true
 
           # Compare checksums
           original_hash=$(sha256sum /tmp/large_payload.txt | cut -d' ' -f1)
@@ -444,7 +445,7 @@ jobs:
           timeout 2 curl -s http://127.0.0.1:8081/api.json || echo "HTTP server not responding"
           echo ""
           echo "=== Test tunnel endpoints ==="
-          echo "test" | timeout 10 nc -q 5 127.0.0.1 5201 2>/dev/null || echo "Echo tunnel not responding"
+          (echo "test"; sleep 5) | timeout 15 nc 127.0.0.1 5201 2>/dev/null || echo "Echo tunnel not responding"
           timeout 2 curl -s http://127.0.0.1:5202/api.json || echo "HTTP tunnel not responding"
           echo ""
           echo "=== Network ports (TCP) ==="
