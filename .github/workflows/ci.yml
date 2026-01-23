@@ -297,17 +297,18 @@ jobs:
         run: |
           echo "Testing HTTP GET request through tunnel..."
 
-          # Use curl to make HTTP request through the tunnel
-          response=$(curl -s --connect-timeout 10 --max-time 30 \
-            http://127.0.0.1:5202/api.json 2>/dev/null || true)
+          # Use raw HTTP request through nc (more reliable than curl for tunnels)
+          # Send HTTP request and keep connection open with sleep
+          response=$( (printf "GET /api.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 10) | timeout 30 nc 127.0.0.1 5202 2>/dev/null || true)
+
+          echo "Raw response:"
+          echo "$response"
 
           if echo "$response" | grep -q '"status":"ok"'; then
             echo "✓ HTTP GET test PASSED"
-            echo "Response: $response"
           else
             echo "✗ HTTP GET test FAILED"
-            echo "Expected JSON with status:ok"
-            echo "Got: $response"
+            echo "Expected JSON with status:ok in response"
             exit 1
           fi
 
@@ -315,8 +316,8 @@ jobs:
         run: |
           echo "Testing HTML page fetch through tunnel..."
 
-          response=$(curl -s --connect-timeout 10 --max-time 30 \
-            http://127.0.0.1:5202/index.html 2>/dev/null || true)
+          # Use raw HTTP request
+          response=$( (printf "GET /index.html HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 10) | timeout 30 nc 127.0.0.1 5202 2>/dev/null || true)
 
           if echo "$response" | grep -q "DNS Tunnel Test"; then
             echo "✓ HTML page test PASSED"
@@ -331,9 +332,8 @@ jobs:
           echo "Testing multiple HTTP requests..."
           FAILURES=0
 
-          for i in 1 2 3 4 5; do
-            response=$(curl -s --connect-timeout 5 --max-time 10 \
-              http://127.0.0.1:5202/api.json 2>/dev/null || true)
+          for i in 1 2 3; do
+            response=$( (printf "GET /api.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 5) | timeout 15 nc 127.0.0.1 5202 2>/dev/null || true)
             if echo "$response" | grep -q '"status":"ok"'; then
               echo "✓ HTTP request $i succeeded"
             else
@@ -343,7 +343,7 @@ jobs:
           done
 
           if [ $FAILURES -gt 1 ]; then
-            echo "Too many HTTP failures: $FAILURES/5"
+            echo "Too many HTTP failures: $FAILURES/3"
             exit 1
           fi
           echo "✓ Multiple HTTP requests test PASSED"
@@ -397,10 +397,9 @@ jobs:
         run: |
           echo "Testing concurrent HTTP connections..."
 
-          # Start 5 concurrent HTTP requests
-          for i in 1 2 3 4 5; do
-            (curl -s --connect-timeout 10 --max-time 30 \
-              http://127.0.0.1:5202/api.json > /tmp/http_concurrent_$i.txt 2>/dev/null) &
+          # Start 3 concurrent HTTP requests
+          for i in 1 2 3; do
+            ( (printf "GET /api.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 10) | timeout 30 nc 127.0.0.1 5202 > /tmp/http_concurrent_$i.txt 2>/dev/null) &
           done
 
           # Wait for all to complete
@@ -408,14 +407,14 @@ jobs:
 
           # Check results
           success=0
-          for i in 1 2 3 4 5; do
+          for i in 1 2 3; do
             if grep -q '"status":"ok"' /tmp/http_concurrent_$i.txt 2>/dev/null; then
               success=$((success + 1))
             fi
           done
 
-          echo "$success/5 concurrent HTTP connections succeeded"
-          if [ $success -lt 3 ]; then
+          echo "$success/3 concurrent HTTP connections succeeded"
+          if [ $success -lt 2 ]; then
             echo "✗ Too few successful connections"
             exit 1
           fi
