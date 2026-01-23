@@ -23,10 +23,6 @@ linters:
     - gocyclo
     - prealloc
     - noctx
-  disable:
-    - structcheck  # deprecated
-    - deadcode     # deprecated
-    - varcheck     # deprecated
 
 linters-settings:
   errcheck:
@@ -75,23 +71,7 @@ linters-settings:
         disabled: false
 
   gocritic:
-    enabled-checks:
-      - appendAssign
-      - appendCombine
-      - boolExprSimplify
-      - dupImport
-      - equalFold
-      - indexAlloc
-      - initClause
-      - methodExprCall
-      - rangeValCopy
-      - typeUnparen
-      - unlambda
-      - yodaStyleExpr
     disabled-checks:
-      - unnamedResult     # Too verbose
-      - emptyStringTest   # Stylistic preference
-      - stringXbytes      # Not critical
       - assignOp          # Stylistic preference
       - exitAfterDefer    # Sometimes intentional
       - ifElseChain       # Stylistic
