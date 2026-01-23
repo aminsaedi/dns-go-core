@@ -569,34 +569,34 @@ func (c *Client) sendChunk(stream *Stream, data []byte) {
 		return
 	}
 
-	// NXDOMAIN means server has no data
-	if rcode == dns.RcodeNameError || len(respData) == 0 {
-		return
-	}
+	// If we received data, write it to the TCP stream
+	if len(respData) > 0 && rcode == dns.RcodeSuccess {
+		atomic.AddUint64(&c.stats.ResponsesReceived, 1)
+		atomic.AddUint64(&c.stats.BytesReceived, uint64(len(respData)))
 
-	atomic.AddUint64(&c.stats.ResponsesReceived, 1)
-	atomic.AddUint64(&c.stats.BytesReceived, uint64(len(respData)))
-
-	// Write response data to TCP stream
-	if stream != nil && len(respData) > 0 {
-		if _, err := stream.WriteToTCP(respData); err != nil {
-			if !errors.Is(err, io.ErrClosedPipe) {
-				atomic.AddUint64(&c.stats.Errors, 1)
+		if stream != nil {
+			if _, err := stream.WriteToTCP(respData); err != nil {
+				if !errors.Is(err, io.ErrClosedPipe) {
+					atomic.AddUint64(&c.stats.Errors, 1)
+				}
 			}
 		}
+
+		c.callbacks.Trigger(&CallbackEvent{
+			Type:     CallbackTypeStreamData,
+			StreamID: stream.ID,
+			Data:     respData,
+			Context:  c.ctx,
+		})
 	}
 
-	c.callbacks.Trigger(&CallbackEvent{
-		Type:     CallbackTypeStreamData,
-		StreamID: stream.ID,
-		Data:     respData,
-		Context:  c.ctx,
-	})
-
-	// After receiving data, poll aggressively to get any additional queued data
-	// This is important for HTTP responses where the request is small but
-	// the response is large - the server queues the response data and we need
-	// to poll to retrieve it all.
+	// Always poll to get any additional queued data from the server.
+	// This is critical for HTTP downloads where:
+	// - The request is small (one DNS query)
+	// - The server needs time to get the HTTP response
+	// - The initial DNS response may be empty while the HTTP server processes
+	// - The HTTP response data gets queued on the server
+	// We must poll to retrieve all queued server data.
 	c.drainServerQueue(stream, path)
 }
 
