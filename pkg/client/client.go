@@ -603,8 +603,15 @@ func (c *Client) sendChunk(stream *Stream, data []byte) {
 // drainServerQueue polls the server until there's no more queued data.
 // This ensures large responses (like HTTP downloads) are retrieved promptly
 // rather than waiting for periodic polling.
+//
+// For HTTP downloads, the upstream server may take time to prepare the response.
+// We continue polling with retries when receiving empty responses, giving the
+// upstream server time to send data back.
 func (c *Client) drainServerQueue(stream *Stream, path *ResolverPath) {
 	buffer := make([]byte, protocol.EDNS0UDPSize)
+	emptyResponses := 0
+	const maxEmptyResponses = 20              // Allow up to 20 empty responses before giving up
+	const retryDelay = 100 * time.Millisecond // Delay between retries on empty response
 
 	for {
 		// Check if stream or client is closing
@@ -635,10 +642,24 @@ func (c *Client) drainServerQueue(stream *Stream, path *ResolverPath) {
 			return
 		}
 
-		// NXDOMAIN or empty response means no more queued data
-		if rcode == dns.RcodeNameError || len(respData) == 0 {
+		// NXDOMAIN means no connection exists - stop polling
+		if rcode == dns.RcodeNameError {
 			return
 		}
+
+		// Empty response - server might still be waiting for upstream data
+		if len(respData) == 0 {
+			emptyResponses++
+			if emptyResponses >= maxEmptyResponses {
+				return // Give up after too many consecutive empty responses
+			}
+			// Small delay before retrying to give upstream server time
+			time.Sleep(retryDelay)
+			continue
+		}
+
+		// Reset empty response counter when we get data
+		emptyResponses = 0
 
 		atomic.AddUint64(&c.stats.ResponsesReceived, 1)
 		atomic.AddUint64(&c.stats.BytesReceived, uint64(len(respData)))

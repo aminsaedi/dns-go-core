@@ -477,6 +477,7 @@ func (s *Server) handlePoll(peerAddr *net.UDPAddr) ([]byte, error) {
 	conn := s.connections.Get(connID)
 	if conn == nil {
 		// No existing connection for this peer
+		// Return nil to trigger NXDOMAIN - tells client to stop polling
 		return nil, nil
 	}
 
@@ -491,8 +492,10 @@ func (s *Server) handlePoll(peerAddr *net.UDPAddr) ([]byte, error) {
 		}
 	}
 
-	// No data to send
-	return nil, nil
+	// Connection exists but no data yet
+	// Return empty slice to send SUCCESS with empty response
+	// This tells the client to continue polling (vs NXDOMAIN which means stop)
+	return []byte{}, nil
 }
 
 // processQuicData processes QUIC data from a DNS query
@@ -567,8 +570,10 @@ func (s *Server) processQuicData(peerAddr *net.UDPAddr, data []byte) ([]byte, er
 		return responseData, nil
 	}
 
-	// No data to return yet
-	return nil, nil
+	// Stream exists but no data to return yet
+	// Return empty slice to send SUCCESS with empty response
+	// This tells the client to continue polling (vs NXDOMAIN which means stop)
+	return []byte{}, nil
 }
 
 // createStream creates a new stream for a connection
