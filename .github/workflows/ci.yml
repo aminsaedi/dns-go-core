@@ -389,8 +389,9 @@ jobs:
 
           # Test SSH connection through tunnel (just verify banner/handshake)
           # SSH servers send a version banner on connect
-          # Use sleep with nc to keep connection open for DNS tunnel polling
-          (sleep 10) | timeout 20 nc 127.0.0.1 5203 > /tmp/ssh_response.txt 2>/dev/null || true
+          # Send client banner to trigger the connection and get server banner back
+          # The server will respond with its banner before closing due to protocol mismatch
+          (printf "SSH-2.0-test\r\n"; sleep 10) | timeout 20 nc 127.0.0.1 5203 > /tmp/ssh_response.txt 2>/dev/null || true
           BANNER=$(head -1 /tmp/ssh_response.txt 2>/dev/null)
 
           echo "SSH banner response:"
