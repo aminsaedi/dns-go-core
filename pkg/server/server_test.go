@@ -376,7 +376,7 @@ func TestServerRegisterCallback(t *testing.T) {
 	defer cleanup()
 
 	config := &Config{
-		DNSListenPort:           0, // Use any available port to avoid conflicts
+		DNSListenPort:           15355, // High port to avoid Windows reserved ports
 		DNSListenAddr:           "127.0.0.1",
 		TargetAddress:           "127.0.0.1:8080",
 		Domain:                  "test.example.com",
