@@ -601,18 +601,26 @@ func (c *IOCopier) copyClientToUpstream() {
 		}
 
 		if len(data) > 0 {
-			// Write to upstream
-			n, err := c.stream.WriteToUpstream(data)
-			if err != nil {
-				if !errors.Is(err, net.ErrClosed) {
-					select {
-					case c.errors <- err:
-					default:
+			// Write all data to upstream, handling partial writes
+			written := 0
+			for written < len(data) {
+				n, err := c.stream.WriteToUpstream(data[written:])
+				if err != nil {
+					if !errors.Is(err, net.ErrClosed) {
+						select {
+						case c.errors <- err:
+						default:
+						}
 					}
+					return
 				}
-				return
+				if n == 0 {
+					// No progress made, exit to avoid infinite loop
+					return
+				}
+				written += n
 			}
-			atomic.AddUint64(&c.bytesCopiedDown, uint64(n))
+			atomic.AddUint64(&c.bytesCopiedDown, uint64(written))
 		}
 	}
 }

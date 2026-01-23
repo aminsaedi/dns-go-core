@@ -260,18 +260,31 @@ func (s *Stream) ReadFromTCP() ([]byte, int, error) {
 	return nil, 0, err
 }
 
-// WriteToTCP writes data to the TCP connection
+// WriteToTCP writes data to the TCP connection, handling partial writes
 func (s *Stream) WriteToTCP(data []byte) (int, error) {
 	if s.IsClosed() {
 		return 0, io.ErrClosedPipe
 	}
 
 	s.updateActivity()
-	n, err := s.TCPConn.Write(data)
-	if n > 0 {
-		atomic.AddUint64(&s.bytesSent, uint64(n))
+
+	// Handle partial writes by looping until all data is written
+	written := 0
+	for written < len(data) {
+		n, err := s.TCPConn.Write(data[written:])
+		if n > 0 {
+			atomic.AddUint64(&s.bytesSent, uint64(n))
+			written += n
+		}
+		if err != nil {
+			return written, err
+		}
+		if n == 0 {
+			// No progress made, avoid infinite loop
+			break
+		}
 	}
-	return n, err
+	return written, nil
 }
 
 // updateActivity updates the last activity timestamp
