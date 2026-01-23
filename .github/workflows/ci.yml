@@ -297,15 +297,11 @@ jobs:
         run: |
           echo "Testing HTTP GET request through tunnel..."
 
-          # Use raw HTTP request through nc (more reliable than curl for tunnels)
-          # Send HTTP request and keep connection open with sleep
-          (printf "GET /api.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 10) | timeout 30 nc 127.0.0.1 5202 > /tmp/http_response.txt 2>/dev/null || true
+          # Use curl to make HTTP request through the tunnel
+          RESPONSE=$(timeout 30 curl -s http://127.0.0.1:5202/api.json)
+          echo "Response: $RESPONSE"
 
-          echo "Raw response:"
-          cat /tmp/http_response.txt
-
-          # Check for status:ok in the response (handles both escaped and unescaped quotes)
-          if grep -q 'status.*ok' /tmp/http_response.txt 2>/dev/null; then
+          if echo "$RESPONSE" | grep -q '"status":"ok"'; then
             echo "✓ HTTP GET test PASSED"
           else
             echo "✗ HTTP GET test FAILED"
@@ -313,11 +309,91 @@ jobs:
             exit 1
           fi
 
-      # Note: Multiple sequential streams have known issues - see tunnel implementation
-      # The basic tests above prove the tunnel works for single requests
+      - name: Test tunnel - Multiple sequential HTTP requests
+        run: |
+          echo "Testing multiple sequential HTTP requests through tunnel..."
+          ALL_PASSED=true
 
-      # Skipped: Multi-stream tests have known issues with the current tunnel implementation
-      # The basic echo and HTTP tests above prove the core tunnel functionality works
+          for i in 1 2 3; do
+            echo "Request $i..."
+            RESPONSE=$(timeout 30 curl -s http://127.0.0.1:5202/api.json)
+            if echo "$RESPONSE" | grep -q '"status":"ok"'; then
+              echo "✓ Request $i: PASSED"
+            else
+              echo "✗ Request $i: FAILED (Response: $RESPONSE)"
+              ALL_PASSED=false
+            fi
+            sleep 1
+          done
+
+          if [ "$ALL_PASSED" = "false" ]; then
+            echo "Some requests failed"
+            exit 1
+          fi
+          echo "✓ All sequential HTTP requests PASSED"
+
+      - name: Test tunnel - SSH traffic simulation
+        run: |
+          echo "Testing SSH-like binary traffic through tunnel..."
+
+          # Start SSH server (dropbear is lightweight and easy to set up)
+          sudo apt-get install -y dropbear >/dev/null 2>&1
+
+          # Generate host key and start dropbear on port 2222
+          sudo dropbearkey -t rsa -f /etc/dropbear/dropbear_rsa_host_key >/dev/null 2>&1
+          sudo dropbear -p 127.0.0.1:2222 -F -E > /tmp/dropbear.log 2>&1 &
+          echo $! > /tmp/dropbear.pid
+          sleep 2
+
+          # Verify SSH server is running
+          if ! nc -z 127.0.0.1 2222; then
+            echo "✗ Failed to start SSH server"
+            exit 1
+          fi
+          echo "✓ SSH server started on port 2222"
+
+          # Start DNS tunnel server pointing to SSH server
+          ./dns-go-server \
+            --dns-listen-port=8855 \
+            --dns-listen-addr=127.0.0.1 \
+            --target-address=127.0.0.1:2222 \
+            --domain=ssh.tunnel.local \
+            --cert=certs/server.crt \
+            --key=certs/server.key \
+            --verbose > /tmp/ssh_server.log 2>&1 &
+          echo $! > /tmp/ssh_server.pid
+          sleep 2
+
+          # Start DNS tunnel client for SSH
+          ./dns-go-client \
+            --tcp-listen-port=5203 \
+            --tcp-listen-addr=127.0.0.1 \
+            --resolver=127.0.0.1:8855 \
+            --domain=ssh.tunnel.local \
+            --verbose > /tmp/ssh_client.log 2>&1 &
+          echo $! > /tmp/ssh_client.pid
+          sleep 2
+
+          # Test SSH connection through tunnel (just verify banner/handshake)
+          # SSH servers send a version banner on connect
+          BANNER=$(timeout 10 bash -c 'exec 3<>/dev/tcp/127.0.0.1/5203; cat <&3' 2>/dev/null | head -1 || true)
+
+          if echo "$BANNER" | grep -q "SSH"; then
+            echo "✓ SSH traffic test PASSED - Received SSH banner: $BANNER"
+          else
+            echo "✗ SSH traffic test FAILED"
+            echo "Expected SSH banner, got: $BANNER"
+            echo "=== SSH tunnel server log ==="
+            cat /tmp/ssh_server.log 2>/dev/null || echo "(no log)"
+            echo "=== SSH tunnel client log ==="
+            cat /tmp/ssh_client.log 2>/dev/null || echo "(no log)"
+            exit 1
+          fi
+
+          # Cleanup SSH test processes
+          kill $(cat /tmp/ssh_client.pid 2>/dev/null) 2>/dev/null || true
+          kill $(cat /tmp/ssh_server.pid 2>/dev/null) 2>/dev/null || true
+          sudo kill $(cat /tmp/dropbear.pid 2>/dev/null) 2>/dev/null || true
 
       - name: Collect logs on failure
         if: failure()
