@@ -482,8 +482,8 @@ func TestServerCodecProcessQueryNoData(t *testing.T) {
 
 func TestSplitTXTData(t *testing.T) {
 	tests := []struct {
-		name     string
-		data     []byte
+		name      string
+		data      []byte
 		minChunks int // minimum expected chunks (may be more due to escaping)
 	}{
 		{"empty", nil, 0},
