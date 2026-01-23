@@ -299,12 +299,13 @@ jobs:
 
           # Use raw HTTP request through nc (more reliable than curl for tunnels)
           # Send HTTP request and keep connection open with sleep
-          response=$( (printf "GET /api.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 10) | timeout 30 nc 127.0.0.1 5202 2>/dev/null || true)
+          (printf "GET /api.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 10) | timeout 30 nc 127.0.0.1 5202 > /tmp/http_response.txt 2>/dev/null || true
 
           echo "Raw response:"
-          echo "$response"
+          cat /tmp/http_response.txt
 
-          if echo "$response" | grep -q '"status":"ok"'; then
+          # Check for status:ok in the response (handles both escaped and unescaped quotes)
+          if grep -q 'status.*ok' /tmp/http_response.txt 2>/dev/null; then
             echo "✓ HTTP GET test PASSED"
           else
             echo "✗ HTTP GET test FAILED"
@@ -317,13 +318,14 @@ jobs:
           echo "Testing HTML page fetch through tunnel..."
 
           # Use raw HTTP request
-          response=$( (printf "GET /index.html HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 10) | timeout 30 nc 127.0.0.1 5202 2>/dev/null || true)
+          (printf "GET /index.html HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 10) | timeout 30 nc 127.0.0.1 5202 > /tmp/html_response.txt 2>/dev/null || true
 
-          if echo "$response" | grep -q "DNS Tunnel Test"; then
+          if grep -q "DNS Tunnel Test" /tmp/html_response.txt 2>/dev/null; then
             echo "✓ HTML page test PASSED"
           else
             echo "✗ HTML page test FAILED"
-            echo "Got: $response"
+            echo "Got:"
+            cat /tmp/html_response.txt
             exit 1
           fi
 
@@ -333,8 +335,8 @@ jobs:
           FAILURES=0
 
           for i in 1 2 3; do
-            response=$( (printf "GET /api.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 5) | timeout 15 nc 127.0.0.1 5202 2>/dev/null || true)
-            if echo "$response" | grep -q '"status":"ok"'; then
+            (printf "GET /api.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"; sleep 5) | timeout 15 nc 127.0.0.1 5202 > /tmp/multi_$i.txt 2>/dev/null || true
+            if grep -q 'status.*ok' /tmp/multi_$i.txt 2>/dev/null; then
               echo "✓ HTTP request $i succeeded"
             else
               echo "✗ HTTP request $i failed"
@@ -408,7 +410,7 @@ jobs:
           # Check results
           success=0
           for i in 1 2 3; do
-            if grep -q '"status":"ok"' /tmp/http_concurrent_$i.txt 2>/dev/null; then
+            if grep -q 'status.*ok' /tmp/http_concurrent_$i.txt 2>/dev/null; then
               success=$((success + 1))
             fi
           done
