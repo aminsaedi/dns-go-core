@@ -644,7 +644,7 @@ func (c *Client) waitForPollResponse(path *ResolverPath) {
 		streams := c.streams.GetAllStreams()
 		for _, stream := range streams {
 			if !stream.IsClosed() {
-				stream.Write(data)
+				_, _ = stream.Write(data)
 			}
 		}
 
